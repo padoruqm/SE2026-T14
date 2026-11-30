@@ -103,6 +103,13 @@ class JobStore:
                 return job
         return None
 
+    def has_any_active(self, point_cloud_id: str) -> bool:
+        """Whether a queued or running job of any type works on the point cloud."""
+        return any(
+            job.point_cloud_id == point_cloud_id and job.state in ACTIVE_STATES
+            for job in self._jobs.values()
+        )
+
     def has_active(self, job_type: str, point_cloud_id: str) -> bool:
         return any(
             job.type == job_type
