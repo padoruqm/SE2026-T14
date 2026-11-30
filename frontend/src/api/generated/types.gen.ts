@@ -57,12 +57,49 @@ export type ConvertRequest = {
     force?: boolean;
 };
 
+/**
+ * Exactly one of `bounds` or `polygon` is required. `mode` is required
+ * with `polygon` and not allowed with `bounds`; `zRange` is only allowed
+ * with `polygon` (a box has its own `minZ` and `maxZ`).
+ *
+ */
 export type CropRequest = {
-    bounds: Bounds;
+    bounds?: Bounds;
+    /**
+     * Vertices as `[x, y]` world coordinates in the point cloud's CRS. At
+     * least three distinct vertices, at most 1000, in either winding. A
+     * last vertex equal to the first (a closing vertex) is accepted and
+     * ignored. The ring must not cross or touch itself, must have an
+     * area, and must overlap the point cloud's X and Y extent (in both
+     * modes). Anything else is refused with `422 VALIDATION_ERROR`.
+     *
+     */
+    polygon?: Array<[
+        number,
+        number
+    ]>;
+    /**
+     * Which points to keep when cutting with `polygon`. Points exactly on
+     * the polygon's edge may fall on either side.
+     *
+     */
+    mode?: 'inside' | 'outside';
+    zRange?: ZRange;
     /**
      * Format of the cropped point cloud
      */
     outputFormat?: 'las' | 'laz';
+};
+
+/**
+ * Keeps only points with `minZ <= z <= maxZ`, on top of the polygon
+ * selection, in both modes. `minZ` may not exceed `maxZ`, and the range
+ * must overlap the point cloud's Z extent.
+ *
+ */
+export type ZRange = {
+    minZ: number;
+    maxZ: number;
 };
 
 export type Job = {

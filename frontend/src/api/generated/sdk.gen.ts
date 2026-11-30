@@ -65,11 +65,13 @@ export const convertPointCloud = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Start a job that crops a point cloud to a box
+ * Start a job that crops a point cloud to a box or a polygon
  *
- * `bounds` is in world coordinates, the same frame as `metadata.bounds`.
- * The job's `resultId` is the ID of the new point cloud that holds the
- * cropped points; its `sourceId` points back to this one.
+ * Send exactly one of `bounds` (a box) or `polygon` (keep what is inside
+ * or outside it). Both are in world coordinates, the same frame as
+ * `metadata.bounds`. The job's `resultId` is the ID of the new point
+ * cloud that holds the cropped points; its `sourceId` points back to
+ * this one.
  *
  */
 export const cropPointCloud = <ThrowOnError extends boolean = false>(options: Options<CropPointCloudData, ThrowOnError>): RequestResult<CropPointCloudResponses, CropPointCloudErrors, ThrowOnError> => (options.client ?? client).post<CropPointCloudResponses, CropPointCloudErrors, ThrowOnError>({
