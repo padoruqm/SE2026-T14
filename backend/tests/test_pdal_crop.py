@@ -168,6 +168,104 @@ class PdalCropProcessorTest(unittest.TestCase):
                         {**self.parameters, "bounds": bounds},
                     )
 
+    def _polygon_parameters(self, **overrides) -> dict:
+        return {
+            "polygon": [[0.0, 0.0], [4.0, 0.0], [2.0, 3.0]],
+            "mode": "inside",
+            "output_format": "las",
+            **overrides,
+        }
+
+    def _run_polygon(self, parameters: dict) -> list:
+        pipelines: list = []
+
+        def complete(command, **kwargs):
+            pipeline = json.loads(kwargs["input"])
+            pipelines.append(pipeline)
+            _output_fixture(Path(pipeline[-1]["filename"]))
+            return subprocess.CompletedProcess(command, 0, stdout="")
+
+        with patch("app.processing.pdal_crop.subprocess.run", side_effect=complete):
+            self.processor.execute(self._context(), parameters)
+        return pipelines[0]
+
+    def test_crops_with_a_closed_wkt_polygon_inside_or_outside(self) -> None:
+        for mode in ("inside", "outside"):
+            with self.subTest(mode=mode):
+                self.output_directory = self.root / f"polygon-{mode}"
+
+                pipeline = self._run_polygon(self._polygon_parameters(mode=mode))
+
+                self.assertEqual(
+                    ["readers.las", "filters.crop", "writers.las"],
+                    [stage["type"] for stage in pipeline],
+                )
+                self.assertEqual(
+                    {
+                        "type": "filters.crop",
+                        "polygon": "POLYGON((0.0 0.0, 4.0 0.0, 2.0 3.0, 0.0 0.0))",
+                        "outside": mode == "outside",
+                    },
+                    pipeline[1],
+                )
+
+    def test_keeps_a_closing_vertex_as_given(self) -> None:
+        polygon = [[0.0, 0.0], [4.0, 0.0], [2.0, 3.0], [0.0, 0.0]]
+
+        pipeline = self._run_polygon(self._polygon_parameters(polygon=polygon))
+
+        self.assertEqual(
+            "POLYGON((0.0 0.0, 4.0 0.0, 2.0 3.0, 0.0 0.0))", pipeline[1]["polygon"]
+        )
+
+    def test_writes_large_and_small_coordinates_without_an_exponent(self) -> None:
+        polygon = [[500000.25, 2000000.5], [1e-7, 0.0], [1e22, 1.0]]
+
+        pipeline = self._run_polygon(self._polygon_parameters(polygon=polygon))
+
+        self.assertNotIn("e", pipeline[1]["polygon"].lower().replace("polygon", ""))
+        self.assertIn("500000.25 2000000.5", pipeline[1]["polygon"])
+        self.assertIn("0.0000001 0.0", pipeline[1]["polygon"])
+
+    def test_limits_height_with_a_range_stage_after_the_polygon(self) -> None:
+        pipeline = self._run_polygon(
+            self._polygon_parameters(z_range={"minZ": 12.5, "maxZ": 18.0})
+        )
+
+        self.assertEqual(
+            ["readers.las", "filters.crop", "filters.range", "writers.las"],
+            [stage["type"] for stage in pipeline],
+        )
+        self.assertEqual("Z[12.5:18.0]", pipeline[2]["limits"])
+
+    def test_rejects_invalid_polygon_parameters(self) -> None:
+        square = [[0.0, 0.0], [4.0, 0.0], [4.0, 3.0]]
+        invalid = [
+            {"mode": "around"},
+            {"mode": None},
+            {"polygon": square[:2]},
+            {"polygon": "POLYGON((0 0, 1 0, 1 1, 0 0))"},
+            {"polygon": [*square, [math.nan, 1.0]]},
+            {"polygon": [*square, [1.0]]},
+            {"polygon": [*square, [1.0, "2"]]},
+            {"polygon": [*square, [10**400, 1.0]]},
+            {"z_range": {"minZ": 5.0, "maxZ": 1.0}},
+            {"z_range": {"minZ": 5.0}},
+            {"z_range": {"minZ": 1.0, "maxZ": math.inf}},
+            {"bounds": self.parameters["bounds"]},
+            {"outside": True},
+        ]
+        for overrides in invalid:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ProcessingInputError):
+                    self.processor.execute(
+                        self._context(), self._polygon_parameters(**overrides)
+                    )
+        with self.assertRaises(ProcessingInputError):
+            parameters = self._polygon_parameters()
+            del parameters["mode"]
+            self.processor.execute(self._context(), parameters)
+
     def test_rejects_unknown_parameters_and_output_formats(self) -> None:
         with self.assertRaises(ProcessingInputError):
             self.processor.execute(
