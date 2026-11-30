@@ -1,61 +1,82 @@
-# Tầm nhìn sản phẩm và kế hoạch lại (replan)
+# Tầm nhìn sản phẩm và kế hoạch (bản chốt 30/11/2026)
 
-Tài liệu này ghi lại hướng đi của Point Cloud Explorer sau khi đánh giá lại dự án (30/11/2026). Các epic [#102](https://github.com/padoruqm/SE2026-T14/issues/102) đến [#106](https://github.com/padoruqm/SE2026-T14/issues/106) và các issue R01–R23 bám theo tài liệu này.
+Tài liệu này là nguồn tham chiếu duy nhất cho hướng đi của Point Cloud Explorer. Backlog gồm tám lát cắt, SL1 đến SL8 ([#138](https://github.com/padoruqm/SE2026-T14/issues/138) đến [#145](https://github.com/padoruqm/SE2026-T14/issues/145)), và các issue con nằm dưới chúng.
 
 ## Đây là gì
 
-Một **công cụ nội bộ cho đội khảo sát địa không gian** để xem nhanh một khu vực (site) từ dữ liệu LiDAR trên trình duyệt: có cái nhìn tổng quan, lọc theo phân loại (classification), cắt vùng, đo đạc, đánh dấu vị trí, rồi xuất dữ liệu để xử lý tiếp. Dữ liệu mẫu chính là các tile của NSW Spatial Services.
+Một **công cụ nội bộ cho đội khảo sát địa không gian** để xử lý nhanh dữ liệu LiDAR theo từng site trên trình duyệt: xem toàn bộ vùng dữ liệu trên bản đồ, khoanh các site, kiểm tra và cắt trong 3D, lọc theo phân loại, rồi xuất mỗi site thành một file LAZ mới cho đồng nghiệp xem và tải. Dữ liệu mẫu là các tile NSW Spatial Services (ELVIS), và quy trình tương tự dữ liệu LINZ.
 
-Đây là điểm giữa CloudCompare và một Potree viewer: **không tái tạo CloudCompare**, chỉ mang vào những chức năng hữu ích nhất của quy trình xem nhanh, dựa trên công nghệ trình duyệt hiện đại.
+Đây là điểm giữa CloudCompare và một Potree viewer: **không tái tạo CloudCompare**, chỉ mang những chức năng hữu ích nhất của quy trình xem nhanh vào trình duyệt. Điểm khác biệt chính: thấy **footprint của cả bộ dữ liệu trên bản đồ** mà không phải nạp tile nào.
 
 ## Quy mô dự kiến
 
-Mỗi site là **một hình chữ nhật nhỏ, dưới khoảng 5 km²**: một bãi biển, một rặng đá, một đoạn bờ biển hoặc một vịnh nhỏ. Thường chỉ nằm trong một đến hai tile LiDAR 2×2 km (mỗi tile 4 km²), tức vài triệu đến khoảng 30 triệu điểm cho một dataset. Vì vậy MVP **không cần xem nhiều tile cùng lúc**; cắt một vùng chữ nhật từ tile để làm site là thao tác chính.
+Mỗi site là **một hình chữ nhật nhỏ, dưới khoảng 5 km²** (một bãi biển, một rặng đá, một đoạn bờ biển, một vịnh nhỏ), thường nằm trong một đến hai tile 2×2 km. Bộ NSW Kurnell đến Salmon Haul (14 tile, khoảng 56 km², khoảng 75 triệu điểm) là dữ liệu thử tải và benchmark, không phải quy mô thông thường.
 
-Bộ NSW Kurnell đến Salmon Haul (14 tile, khoảng 56 km², khoảng 75 triệu điểm) là dữ liệu thử tải và benchmark, không phải quy mô thông thường.
-## Vì sao có server
+## Quy trình và các màn hình
 
-Chuyển LAZ sang định dạng chia nhỏ của Potree và cắt bằng PDAL đều dùng chương trình native, trình duyệt không chạy được. Server cũng giữ dữ liệu của site trên máy của đội và phục vụ nhiều trình duyệt. Bản demo chạy trên một máy chủ tại nhà, truy cập qua Tailscale (tailnet), có đăng nhập.
+```
+Đăng nhập → Danh sách dự án → Tạo dự án: tải lên thư mục tile
+   → Bản đồ footprint (OSM / Esri) → khoanh các hình chữ nhật = site
+   → Trình sửa 3D, mỗi site một tab → xuất LAZ → Trang bản xuất (xem, tải)
+Phụ: Annotation viewer (chỉ xem)
+```
+
+Bảy màn hình: đăng nhập, danh sách dự án, tải thư mục, bản đồ, trình sửa 3D, trang bản xuất, annotation viewer. Ngoài các màn hình này không có trang hay tính năng lớn nào khác.
+
+## Vai trò và quy tắc làm việc trên dữ liệu
+
+| | Biên tập viên | Người xem |
+|---|---|---|
+| Tạo dự án, tải tile, tạo site | Có | Không |
+| Sửa trong 3D, xuất, ẩn hoặc xóa bản xuất, xóa site | Có | Không |
+| Xem footprint, 3D (chỉ đọc), annotation, tải bản xuất | Có | Có |
+
+- **Khoá dự án:** một dự án chỉ có một biên tập viên đang làm việc tại một thời điểm, không có cộng tác thời gian thực hay ghi đè. Người khác chỉ vào làm tiếp khi người trước thoát phiên hoặc tạm dừng. Cơ chế là "thuê" có nhịp tim (khoảng 60 giây), tự hết hạn sau khoảng 10 phút không hoạt động, không có "ép mở khoá". Người xem không bao giờ bị chặn.
+- **Tạm dừng và làm lại:** mỗi site lưu một **danh sách thao tác không phá hủy** (hình chữ nhật, bộ lọc class, box section, loại điểm bằng đa giác). Tạm dừng là lưu trạng thái; làm lại là sửa danh sách rồi xuất lại.
+- **Bản xuất:** lưu hết theo mặc định, kèm tham số tạo ra nó và người xuất; biên tập viên quản lý (ẩn hoặc xóa).
+
+## Kiến trúc
+
+- **Server (Docker):** nginx phục vụ giao diện và chuyển tiếp `/api`; FastAPI một tiến trình; lưu bền vững bằng SQLite; hàng đợi xử lý chạy PotreeConverter và PDAL; thư mục tile gốc và các bản xuất nằm trên đĩa.
+- **Trình duyệt:** Vue, Potree (vẽ WebGL, chọn mức chi tiết theo camera, giải mã trong Web Workers), bản đồ, các công cụ. Ngân sách điểm vẽ cố định 1 triệu, nên chi phí phía client không tăng theo kích thước site.
+- **Triển khai demo:** máy chủ tại nhà, truy cập qua Tailscale, có đăng nhập; laptop Ubuntu là phương án dự phòng chạy cục bộ.
+- **Điều kiện đã biết:** job hiện nằm trong bộ nhớ và backend chạy một tiến trình (cần chuyển job mới sang lưu bền vững); bản đồ nền tải từ internet nên nhà cung cấp biết vùng đang xem; mỗi dự án một CRS.
 
 ## Nguyên tắc
 
-1. **Dùng lại trước khi tự viết.** Ưu tiên thư viện có tài liệu tốt, còn được bảo trì, giấy phép phù hợp (Potree, PotreeConverter, PDAL, FastAPI, Vue). Chỉ tự viết khi không có gì phù hợp hoặc khi yêu cầu môn học đòi hỏi (bảng hiệu năng, benchmark, giao thức worker).
+1. **Dùng lại trước khi tự viết:** thư viện có tài liệu tốt, còn được bảo trì (Potree, PotreeConverter, PDAL, FastAPI, Vue, pyproj, Leaflet hoặc OpenLayers). Chỉ tự viết khi không có gì phù hợp hoặc khi yêu cầu môn học đòi hỏi.
 2. **Chức năng đến từ quy trình CloudCompare thực tế**, do người có kiến thức miền xác nhận bằng mắt.
-3. **Ghi rõ những gì mình mượn** trong `docs/architecture.md` (issue #124): thư viện làm gì, vì sao chọn, code của mình chạm vào đâu.
-4. **Yêu cầu môn học vẫn là ưu tiên**: LOD, camera orbit/fly, clipping, đo đạc, annotation, bảng FPS/bộ nhớ, benchmark, memory test, giao thức worker, mục tiêu hiệu năng có tài liệu.
+3. **Yêu cầu môn học vẫn là ưu tiên:** LOD, orbit và fly, clipping, đo đạc, annotation, bảng FPS/bộ nhớ, benchmark, memory test, giao thức worker, mục tiêu hiệu năng có tài liệu.
+4. **Ghi rõ những gì mượn** trong `docs/architecture.md` (issue #124).
 
-## Phạm vi
+## Các lát cắt
 
-| Có | Không làm (ngoài phạm vi) |
-|---|---|
-| Thư viện dataset, đổi file | Quản lý nhiều người dùng và phân quyền chi tiết |
-| Màu theo RGB, độ cao, intensity, classification (có chú giải) | Tái tạo toàn bộ CloudCompare |
-| Đo khoảng cách, cắt hộp, cắt đa giác (giữ trong hoặc ngoài) | Lưu trữ đám mây, HA, nhiều server |
-| Annotation lưu theo dataset | Phân đoạn tự động tổng quát (chỉ là stretch) |
-| Lọc theo classification và dải Z | Job bền vững qua restart (giới hạn đã biết) |
-| Đăng nhập, triển khai qua tailnet | |
-
-## Kế hoạch
-
-| Mốc | Hạn | Nội dung |
+| Lát cắt | Nội dung | Mốc |
 |---|---|---|
-| Sprint 4 | 14/12/2026 | Lõi có thể demo: thư viện, màu, bố cục, cắt đa giác, annotation, bảng hiệu năng, đăng nhập |
-| Sprint 5 | 28/12/2026 | Đủ, ổn định, có tài liệu: bộ lọc, benchmark, memory test, giao thức worker, củng cố Docker, failsafe, tài liệu bảo vệ |
+| [SL1 #138](https://github.com/padoruqm/SE2026-T14/issues/138) | Nền tảng: đăng nhập, vai trò, dự án, lưu trữ, khoá dự án | Sprint 4 (9/12) |
+| [SL2 #139](https://github.com/padoruqm/SE2026-T14/issues/139) | Tải thư mục tile và bản đồ footprint | Sprint 4 (9/12) |
+| [SL3 #140](https://github.com/padoruqm/SE2026-T14/issues/140) | Site từ bản đồ: hình chữ nhật, công thức, tạo site, lọc class | Sprint 5 (18/12) |
+| [SL4 #141](https://github.com/padoruqm/SE2026-T14/issues/141) | Trình sửa 3D: tab theo site, camera, EDL, hotkey, scalar, box section, đa giác | Sprint 5 (18/12) |
+| [SL5 #142](https://github.com/padoruqm/SE2026-T14/issues/142) | Xuất bản và trang bản xuất | Sprint 5 (18/12) |
+| [SL6 #143](https://github.com/padoruqm/SE2026-T14/issues/143) | Annotation và annotation viewer, KML | Sprint 5 (18/12) |
+| [SL7 #144](https://github.com/padoruqm/SE2026-T14/issues/144) | Cổng chất lượng: CI chạy test, hồi quy, smoke test | v1.0-demo (22/12) |
+| [SL8 #145](https://github.com/padoruqm/SE2026-T14/issues/145) | Bằng chứng cho môn học và sẵn sàng demo | v1.0-demo (22/12) |
 
-Công việc dự phòng (stretch, không thuộc sprint): ghép tile (#127), camera bay (#128), phân loại mặt đất tự động (#129).
+## Checkpoint
 
-## Năm epic
+| Mốc | Ngày | Nội dung |
+|---|---|---|
+| CP0 | Thứ Tư 2/12 | Họp nhóm: chốt phạm vi, giao việc, cổng CI |
+| CP1 | Thứ Tư 9/12 | Nền tảng: đăng nhập, dự án, tải tile, bản đồ footprint |
+| CP2 | Thứ Tư 16/12 | Quy trình lõi chạy đầu-cuối (bản đồ, site, 3D, xuất, tải) |
+| CP3 | Thứ Sáu 18/12 | Chốt tính năng; từ đây chỉ sửa lỗi |
+| CP4 | Thứ Ba 22/12 | Sẵn sàng demo, diễn tập lần 1 |
+| CP5 | Thứ Năm 24/12 | Diễn tập cuối có hỏi đáp bảo vệ |
+| Hạn chót | Chủ nhật 27/12 | |
 
-| Epic | Nội dung |
-|---|---|
-| [E1 #102](https://github.com/padoruqm/SE2026-T14/issues/102) | Xem dữ liệu lớn và hiệu năng |
-| [E2 #103](https://github.com/padoruqm/SE2026-T14/issues/103) | Kiểm tra và chỉnh sửa (đo, cắt, annotation, lọc) |
-| [E3 #104](https://github.com/padoruqm/SE2026-T14/issues/104) | Site và dữ liệu (thư viện, màu, bố cục, giới hạn upload) |
-| [E4 #105](https://github.com/padoruqm/SE2026-T14/issues/105) | Truy cập và triển khai (đăng nhập, tailnet) |
-| [E5 #106](https://github.com/padoruqm/SE2026-T14/issues/106) | Sẵn sàng demo (kiểm thử, failsafe, tài liệu, kiểm tra bằng mắt) |
+## Quy tắc làm việc
 
-## Quy tắc làm việc (không đổi)
-
-- Mỗi thay đổi có một issue, PR ghi `Closes #N`, nhánh `type/issue#-slug`, PR vào `dev`.
-- Commit theo `type(scope): subject`; PR cần người khác duyệt; thay đổi giao diện kèm ảnh chụp.
-- Issue mới viết sẵn bối cảnh (file cần đọc, cách kiểm thử) để có thể giao cho agent làm độc lập.
+- Mỗi thay đổi có một issue; PR ghi `Closes #N`, nhánh `type/issue#-slug`, vào `dev`.
+- Commit theo `type(scope): subject`; thay đổi giao diện kèm ảnh chụp.
+- **PR cần một người khác duyệt** (ruleset "dev: PR + 1 approval"), mục tiêu duyệt trong vòng 24 giờ.
+- Issue viết sẵn bối cảnh (file cần đọc, cách kiểm thử) để giao cho agent làm độc lập.
