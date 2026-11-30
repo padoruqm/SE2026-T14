@@ -120,7 +120,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 .tab-panel {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   padding: var(--space-4);
   overflow-y: auto;
@@ -139,5 +139,21 @@ function onKeydown(event: KeyboardEvent): void {
   margin-top: var(--space-4);
   padding-top: var(--space-4);
   border-top: 1px solid var(--color-border);
+}
+
+@media (max-width: 899px) {
+  /* A sheet over the bottom of the canvas, so the canvas keeps its size. */
+  .side-panel {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3;
+    width: auto;
+    max-height: min(60%, 28rem);
+    border-top: 1px solid var(--color-border-strong);
+    border-left: 0;
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 45%);
+  }
 }
 </style>

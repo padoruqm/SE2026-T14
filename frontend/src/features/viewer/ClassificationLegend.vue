@@ -2,10 +2,12 @@
 import { ref } from 'vue'
 
 import AppIcon from '@/shared/AppIcon.vue'
+import { COMPACT_VIEWPORT, useMediaQuery } from '@/shared/useMediaQuery'
 
 import { CLASSIFICATION_LEGEND } from './classificationLegend'
 
-const open = ref(true)
+// Starts closed where the legend would cover too much of the canvas.
+const open = ref(!useMediaQuery(COMPACT_VIEWPORT).value)
 </script>
 
 <template>
@@ -65,7 +67,9 @@ ul {
   flex-direction: column;
   gap: 2px;
   margin: 0;
+  max-height: 50vh;
   padding: 0 var(--space-3) var(--space-3);
+  overflow-y: auto;
   list-style: none;
 }
 

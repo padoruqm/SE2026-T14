@@ -43,14 +43,17 @@ defineEmits<{ resetView: [] }>()
 <style scoped>
 .viewer-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
 }
 
 .control {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .control-label {
@@ -60,15 +63,27 @@ defineEmits<{ resetView: [] }>()
 
 .control input[type='range'] {
   width: 7rem;
+  min-width: 4rem;
 }
 
 .control select {
   width: 10.5rem;
+  max-width: 100%;
 }
 
 .control-value {
   min-width: 1.75em;
   font-variant-numeric: tabular-nums;
   font-size: var(--text-sm);
+}
+
+@media (max-width: 479px) {
+  .viewer-controls {
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .control select {
+    width: 8.5rem;
+  }
 }
 </style>

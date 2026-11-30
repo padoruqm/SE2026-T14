@@ -17,6 +17,7 @@ import EmptyState from '@/shared/EmptyState.vue'
 import ErrorState from '@/shared/ErrorState.vue'
 import LoadingState from '@/shared/LoadingState.vue'
 import { apiBaseUrl } from '@/shared/config'
+import { NARROW_VIEWPORT, useMediaQuery } from '@/shared/useMediaQuery'
 
 import ClassificationLegend from './ClassificationLegend.vue'
 import DownloadPanel from './DownloadPanel.vue'
@@ -39,7 +40,10 @@ const webgl = checkWebGL()
 const { state, pointCloud, error, errorKind, reload } = usePointCloudMetadata(() => props.id)
 
 const pointSize = ref(1)
-const panelOpen = ref(true)
+const narrow = useMediaQuery(NARROW_VIEWPORT)
+// On narrow screens the panel is a sheet over the canvas, so it starts closed.
+const panelOpen = ref(!narrow.value)
+watch(narrow, (isNarrow) => (panelOpen.value = !isNarrow))
 const panelTab = ref<SidePanelTab>('info')
 // Until the cloud has loaded its attributes are unknown, so nothing is disabled yet.
 const pointAttributes = ref<PointAttributeInfo[] | null>(null)
@@ -288,23 +292,25 @@ const unavailable = computed(
 .viewer-toolbar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-5);
+  gap: var(--space-2) var(--space-5);
   min-height: var(--toolbar-h);
-  padding: 0 var(--space-4);
+  padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
 .viewer-title {
   display: flex;
-  flex: 1;
+  flex: 1 1 12rem;
   align-items: baseline;
   gap: var(--space-3);
   min-width: 0;
 }
 
 .viewer-title h1 {
+  min-width: 0;
   overflow: hidden;
   font-size: var(--text-lg);
   text-overflow: ellipsis;
@@ -323,6 +329,7 @@ const unavailable = computed(
 }
 
 .viewer-body {
+  position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
@@ -347,5 +354,35 @@ const unavailable = computed(
   bottom: var(--space-3);
   left: var(--space-3);
   z-index: 2;
+}
+
+@media (max-width: 899px) {
+  .viewer-toolbar {
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .viewer-id {
+    display: none;
+  }
+
+  /* Title and panel button share the first row, the controls get the second. */
+  .viewer-title {
+    flex-basis: 0;
+  }
+
+  .panel-toggle {
+    order: 2;
+  }
+
+  .viewer-toolbar :deep(.viewer-controls) {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .viewer-legend {
+    top: var(--space-3);
+    bottom: auto;
+  }
 }
 </style>

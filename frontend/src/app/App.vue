@@ -95,4 +95,11 @@ const links = [{ to: '/upload', label: 'Upload' }]
   min-height: 0;
   overflow: auto;
 }
+
+@media (max-width: 479px) {
+  .app-bar {
+    gap: var(--space-3);
+    padding: 0 var(--space-3);
+  }
+}
 </style>

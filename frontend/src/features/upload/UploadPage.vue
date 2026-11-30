@@ -40,4 +40,15 @@ import UploadForm from './UploadForm.vue'
 .upload-card :deep(.upload-form) {
   margin-top: var(--space-3);
 }
+
+@media (max-width: 479px) {
+  .upload-page {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .upload-card {
+    margin-top: 0;
+    padding: var(--space-4);
+  }
+}
 </style>
