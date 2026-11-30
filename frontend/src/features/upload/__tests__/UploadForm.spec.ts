@@ -65,6 +65,18 @@ afterEach(() => {
 })
 
 describe('UploadForm', () => {
+  it('labels the drop zone input and shows the chosen file with its size', async () => {
+    const wrapper = mount(UploadForm)
+    const id = wrapper.get('input[type="file"]').attributes('id')
+
+    expect(wrapper.get(`label[for="${id}"]`).text()).toContain('Point cloud file')
+    expect(wrapper.get('.dropzone').text()).toContain('Drag a file here')
+
+    await selectFile(wrapper, 'scan.las')
+
+    expect(wrapper.get('.dropzone').text()).toContain('scan.las · 1 KB')
+  })
+
   it('shows a validation error and does not call the API for unsupported files', async () => {
     const wrapper = await mountWithFile('notes.txt')
 
