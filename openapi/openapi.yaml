@@ -75,7 +75,77 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/pointcloud:
+    get:
+      tags: [pointcloud]
+      operationId: listPointClouds
+      summary: List all point clouds, newest first
+      description: |
+        Every item has the same shape as the response of `getPointCloud`.
+        Point clouds whose data is no longer available are left out, as
+        `getPointCloud` answers 410 for them. Point clouds stored before creation
+        times were recorded come last.
+      responses:
+        "200":
+          description: All point clouds, newest first; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PointCloudDetail"
+              example:
+                - id: pc_8f3a1c
+                  filename: survey.laz
+                  status: ready
+                  metadata:
+                    pointCount: 1250000
+                    bounds:
+                      minX: 100.0
+                      minY: 200.0
+                      minZ: 0.0
+                      maxX: 180.5
+                      maxY: 260.25
+                      maxZ: 42.7
+                    crs: EPSG:32648
+                  viewerUrl: /api/pointcloud/pc_8f3a1c/viewer/metadata.json
+                  sourceId: null
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/pointcloud/{id}:
+    delete:
+      tags: [pointcloud]
+      operationId: deletePointCloud
+      summary: Delete a point cloud with its files and metadata
+      description: |
+        Removes the uploaded file, the converted viewer files and the metadata
+        record. Point clouds cropped from this one are kept: their `sourceId`
+        stays as it was, but it no longer resolves.
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+      responses:
+        "204":
+          description: Point cloud deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: A conversion or crop job is still queued or running for this point cloud
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: CONFLICT
+                  message: A job is still running on this point cloud
+                  requestId: req_4c1d9e
+                  details: {}
+        "500":
+          $ref: "#/components/responses/InternalError"
     get:
       tags: [pointcloud]
       operationId: getPointCloud
