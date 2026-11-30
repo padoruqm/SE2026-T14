@@ -8,6 +8,11 @@ Một **công cụ nội bộ cho đội khảo sát địa không gian** để 
 
 Đây là điểm giữa CloudCompare và một Potree viewer: **không tái tạo CloudCompare**, chỉ mang vào những chức năng hữu ích nhất của quy trình xem nhanh, dựa trên công nghệ trình duyệt hiện đại.
 
+## Quy mô dự kiến
+
+Mỗi site là **một hình chữ nhật nhỏ, dưới khoảng 5 km²**: một bãi biển, một rặng đá, một đoạn bờ biển hoặc một vịnh nhỏ. Thường chỉ nằm trong một đến hai tile LiDAR 2×2 km (mỗi tile 4 km²), tức vài triệu đến khoảng 30 triệu điểm cho một dataset. Vì vậy MVP **không cần xem nhiều tile cùng lúc**; cắt một vùng chữ nhật từ tile để làm site là thao tác chính.
+
+Bộ NSW Kurnell đến Salmon Haul (14 tile, khoảng 56 km², khoảng 75 triệu điểm) là dữ liệu thử tải và benchmark, không phải quy mô thông thường.
 ## Vì sao có server
 
 Chuyển LAZ sang định dạng chia nhỏ của Potree và cắt bằng PDAL đều dùng chương trình native, trình duyệt không chạy được. Server cũng giữ dữ liệu của site trên máy của đội và phục vụ nhiều trình duyệt. Bản demo chạy trên một máy chủ tại nhà, truy cập qua Tailscale (tailnet), có đăng nhập.
