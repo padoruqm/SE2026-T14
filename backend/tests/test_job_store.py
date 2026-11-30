@@ -110,6 +110,16 @@ class JobStateTest(unittest.TestCase):
         )
         self.assertFalse(store.has_active("convert", "pc_test"))
 
+    def test_has_any_active_covers_every_job_type_of_that_point_cloud(self) -> None:
+        store = JobStore()
+        job = store.create("crop", "pc_test")
+        store.create("convert", "pc_other")
+
+        self.assertTrue(store.has_any_active("pc_test"))
+        self.assertFalse(store.has_any_active("pc_unused"))
+        job.transition_to(JobState.CANCELLED)
+        self.assertFalse(store.has_any_active("pc_test"))
+
     def test_latest_returns_the_newest_job_of_that_type_for_the_point_cloud(self) -> None:
         store = JobStore()
         store.create("convert", "pc_a")

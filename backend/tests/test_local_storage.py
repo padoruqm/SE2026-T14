@@ -228,6 +228,45 @@ class DatasetRecordTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self.storage.read_record("pc_1")
 
+    def test_lists_the_ids_of_all_records(self) -> None:
+        self.storage.write_record("pc_1", {"filename": "a.las"})
+        self.storage.write_record("pc_2", {"filename": "b.las"})
+
+        self.assertEqual(["pc_1", "pc_2"], sorted(self.storage.list_record_ids()))
+
+    def test_listing_without_any_record_is_empty(self) -> None:
+        self.assertEqual([], self.storage.list_record_ids())
+
+    def test_listing_ignores_files_that_are_not_records(self) -> None:
+        self.storage.write_record("pc_1", {"filename": "a.las"})
+        (self.root / "metadata" / "pc_2.json.part").write_text("{}", encoding="utf-8")
+        (self.root / "metadata" / "bad.id.json").write_text("{}", encoding="utf-8")
+        (self.root / "metadata" / "notes.txt").write_text("x", encoding="utf-8")
+
+        self.assertEqual(["pc_1"], self.storage.list_record_ids())
+
+    def test_deletes_a_record_and_ignores_an_unknown_one(self) -> None:
+        self.storage.write_record("pc_1", {"filename": "a.las"})
+        self.storage.write_record("pc_2", {"filename": "b.las"})
+
+        self.storage.delete_record("pc_1")
+        self.storage.delete_record("pc_missing")
+
+        self.assertIsNone(self.storage.read_record("pc_1"))
+        self.assertIsNotNone(self.storage.read_record("pc_2"))
+
+    def test_deleting_a_record_with_an_unsafe_id_removes_nothing_else(self) -> None:
+        outside = self.root / "secret.json"
+        outside.write_text("{}", encoding="utf-8")
+        self.storage.write_record("pc_1", {"filename": "a.las"})
+
+        for dataset_id in ("../secret", "..", "", "a/b", "pc_1\x00", "bad.id"):
+            with self.subTest(dataset_id=dataset_id):
+                self.storage.delete_record(dataset_id)
+
+        self.assertTrue(outside.is_file())
+        self.assertIsNotNone(self.storage.read_record("pc_1"))
+
     async def test_discard_upload_removes_the_stored_file_only(self) -> None:
         await self.storage.save("pc_1", ".las", _chunks(b"LASF"))
         await self.storage.save("pc_2", ".las", _chunks(b"LASF"))

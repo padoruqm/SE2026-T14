@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 from uuid import uuid4
@@ -24,6 +26,8 @@ from app.services.las_metadata import (
     required_head_length,
 )
 from app.storage.local import LocalDatasetStorage, UploadTooLargeError
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_SUFFIXES = frozenset({".las", ".laz"})
 
@@ -76,6 +80,7 @@ def _to_record(
         "point_count": metadata.point_count,
         "bounds": asdict(metadata.bounds),
         "crs": metadata.crs,
+        "created_at": datetime.now(UTC).isoformat(timespec="microseconds"),
     }
     if source_id is not None:
         record["source_id"] = source_id
@@ -110,6 +115,9 @@ class DatasetService:
         record = self._storage.read_record(dataset_id)
         if record is None:
             raise NotFoundError("Point cloud not found")
+        return self._dataset(dataset_id, record)
+
+    def _dataset(self, dataset_id: str, record: Mapping[str, Any]) -> StoredDataset:
         filename, metadata, source_id = _from_record(record)
         if self._is_lost(dataset_id, source_id):
             raise GoneError("This point cloud is no longer available")
@@ -120,6 +128,48 @@ class DatasetService:
             metadata=metadata,
             source_id=source_id,
         )
+
+    def list_all(self) -> list[StoredDataset]:
+        """Return every available dataset, newest first.
+
+        Datasets whose data is gone are left out, as `get` refuses them too. Records
+        from before `created_at` was stored sort last, and a damaged record is
+        skipped so it cannot hide the rest.
+        """
+        entries: list[tuple[str, str, StoredDataset]] = []
+        for dataset_id in self._storage.list_record_ids():
+            try:
+                record = self._storage.read_record(dataset_id)
+                if record is None:
+                    continue
+                dataset = self._dataset(dataset_id, record)
+            except GoneError:
+                continue
+            except (ValueError, KeyError, TypeError):
+                logger.warning("Skipping damaged dataset record %s", dataset_id)
+                continue
+            created_at = record.get("created_at")
+            entries.append(
+                (created_at if isinstance(created_at, str) else "", dataset_id, dataset)
+            )
+        entries.sort(key=lambda entry: entry[:2], reverse=True)
+        return [dataset for _, _, dataset in entries]
+
+    def delete(self, dataset_id: str) -> None:
+        """Remove the upload, the converted files and the record of a dataset.
+
+        Raises NotFoundError for an unknown id and ConflictError while a job still
+        works on it. Results cropped from it keep their `source_id`; the id then
+        simply no longer resolves. The record goes last, so a delete that failed
+        halfway can be retried.
+        """
+        if self._storage.read_record(dataset_id) is None:
+            raise NotFoundError("Point cloud not found")
+        if self._job_store is not None and self._job_store.has_any_active(dataset_id):
+            raise ConflictError("A job is still running on this point cloud")
+        self._storage.discard_converted(dataset_id)
+        self._storage.discard_upload(dataset_id)
+        self._storage.delete_record(dataset_id)
 
     def download_file(self, dataset_id: str) -> tuple[StoredDataset, Path]:
         dataset = self.get(dataset_id)

@@ -151,6 +151,26 @@ class LocalDatasetStorage:
             raise ValueError("Dataset record is not a JSON object")
         return record
 
+    def list_record_ids(self) -> list[str]:
+        """Return the id of every stored record, in no particular order."""
+        if not self._record_root.is_dir():
+            return []
+        return [
+            path.stem
+            for path in self._record_root.glob("*.json")
+            if _DATASET_ID.fullmatch(path.stem)
+            and path.is_file()
+            and not path.is_symlink()
+        ]
+
+    def delete_record(self, dataset_id: str) -> None:
+        """Delete the record for `dataset_id`; unknown ids are ignored."""
+        if not _DATASET_ID.fullmatch(dataset_id):
+            return
+        path = self._record_root / f"{dataset_id}.json"
+        # unlink removes a symlink itself, never what it points to.
+        path.unlink(missing_ok=True)
+
     def converted_file(self, dataset_id: str, relative_path: str) -> Path | None:
         """Return a regular file inside the converted result, or None.
 

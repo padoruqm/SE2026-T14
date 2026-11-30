@@ -5,11 +5,11 @@ from dataclasses import asdict
 from typing import Any, Literal
 
 from fastapi import APIRouter, File, Request, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from app.core.errors import ErrorResponse, UnsupportedFileTypeError
-from app.services.datasets import DatasetService
+from app.services.datasets import DatasetService, StoredDataset
 from app.services.las_metadata import LasMetadata
 
 router = APIRouter(prefix="/api")
@@ -52,6 +52,21 @@ def _metadata_response(metadata: LasMetadata) -> PointCloudMetadata:
         pointCount=metadata.point_count,
         bounds=Bounds(**asdict(metadata.bounds)),
         crs=metadata.crs,
+    )
+
+
+def _detail_response(found: StoredDataset) -> PointCloudDetailResponse:
+    return PointCloudDetailResponse(
+        id=found.id,
+        filename=found.filename,
+        status=found.status,
+        metadata=_metadata_response(found.metadata),
+        viewerUrl=(
+            f"/api/pointcloud/{found.id}/viewer/metadata.json"
+            if found.status == "ready"
+            else None
+        ),
+        sourceId=found.source_id,
     )
 
 
@@ -121,6 +136,11 @@ _DOWNLOAD_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
+@router.get("/pointcloud", response_model=list[PointCloudDetailResponse])
+async def list_point_clouds(request: Request) -> list[PointCloudDetailResponse]:
+    return [_detail_response(found) for found in _service(request).list_all()]
+
+
 @router.get(
     "/pointcloud/{point_cloud_id}",
     response_model=PointCloudDetailResponse,
@@ -129,19 +149,24 @@ _DOWNLOAD_RESPONSES: dict[int | str, dict[str, Any]] = {
 async def get_point_cloud(
     point_cloud_id: str, request: Request
 ) -> PointCloudDetailResponse:
-    found = _service(request).get(point_cloud_id)
-    return PointCloudDetailResponse(
-        id=found.id,
-        filename=found.filename,
-        status=found.status,
-        metadata=_metadata_response(found.metadata),
-        viewerUrl=(
-            f"/api/pointcloud/{found.id}/viewer/metadata.json"
-            if found.status == "ready"
-            else None
-        ),
-        sourceId=found.source_id,
-    )
+    return _detail_response(_service(request).get(point_cloud_id))
+
+
+_DELETE_ERRORS: dict[int | str, dict[str, Any]] = {
+    404: {"model": ErrorResponse, "description": "Point cloud not found"},
+    409: {"model": ErrorResponse, "description": "A job is running on the point cloud"},
+}
+
+
+@router.delete(
+    "/pointcloud/{point_cloud_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses=_DELETE_ERRORS,
+)
+async def delete_point_cloud(point_cloud_id: str, request: Request) -> Response:
+    _service(request).delete(point_cloud_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
