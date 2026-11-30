@@ -4,6 +4,7 @@
 
 import type { Vec3 } from '@/features/measure'
 
+import type { ColorMode, PointAttributeInfo } from './colorModes'
 import { projectToScreen, type CameraLike, type ScreenPoint } from './projection'
 
 interface PotreeRenderer {
@@ -18,8 +19,15 @@ interface PotreeMaterial {
   activeAttributeName: string
 }
 
+interface PotreeAttribute {
+  name: string
+  /** A single value for one-channel attributes, one value per channel otherwise. */
+  range: [number | number[], number | number[]]
+}
+
 interface PotreePointCloud {
   material: PotreeMaterial
+  getAttributes(): { attributes: PotreeAttribute[] }
 }
 
 interface PotreeViewer {
@@ -58,13 +66,12 @@ declare global {
   }
 }
 
-export type ColorMode = 'rgb' | 'elevation' | 'intensity'
-
 // Potree names the attribute that colors the points; RGB is called `rgba`.
 const COLOR_ATTRIBUTES: Record<ColorMode, string> = {
   rgb: 'rgba',
   elevation: 'elevation',
   intensity: 'intensity',
+  classification: 'classification',
 }
 
 export interface PotreeViewerHandle {
@@ -118,10 +125,16 @@ export function loadPotree(baseUrl = `${import.meta.env.BASE_URL}potree/`): Prom
   return loading
 }
 
+function attributeInfo({ name, range }: PotreeAttribute): PointAttributeInfo {
+  return { name, min: [range[0]].flat(), max: [range[1]].flat() }
+}
+
+/** `onLoad` is called with the point cloud's attributes once it has loaded, unless disposed first. */
 export async function mountPotreeViewer(
   element: HTMLElement,
   pointCloudUrl: string,
   potree?: PotreeGlobal,
+  onLoad?: (attributes: PointAttributeInfo[]) => void,
 ): Promise<PotreeViewerHandle> {
   const Potree = potree ?? (await loadPotree())
   const viewer = new Potree.Viewer(element)
@@ -148,6 +161,7 @@ export async function mountPotreeViewer(
     applyMaterial()
     viewer.scene.addPointCloud(pointcloud)
     viewer.fitToScreen()
+    onLoad?.(loaded.getAttributes().attributes.map(attributeInfo))
   })
 
   return {

@@ -114,7 +114,7 @@ test('upload, view and measure a point cloud', async ({ page }) => {
 
   // View: the upload page does not link to the viewer yet, so open it by ID.
   await page.goto(`/viewer/${ID}`)
-  await expect(page.getByRole('heading', { name: 'Viewer' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'survey.las' })).toBeVisible()
   const canvas = page.locator('.viewer-canvas canvas')
   await expect(canvas).toBeVisible()
 
@@ -126,6 +126,7 @@ test('upload, view and measure a point cloud', async ({ page }) => {
 
   // Measure. Points load asynchronously, so keep clicking the middle of the cloud until
   // Potree has something to pick.
+  await page.getByRole('tab', { name: 'Measure' }).click()
   await page.getByRole('button', { name: 'Measure', exact: true }).click()
   const box = (await canvas.boundingBox())!
   const first = { x: box.width * 0.5, y: box.height * 0.5 }

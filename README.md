@@ -172,7 +172,8 @@ p_world = M_cloud_world * (p_local, 1)
 Trang `/viewer/:id` mount viewer Potree qua `ViewerCanvas.vue` và có thanh điều khiển `ViewerControls.vue`:
 
 - Camera: kéo chuột trái để xoay, chuột phải để pan, lăn chuột để zoom (orbit controls mặc định của Potree); nút **Reset view** đưa camera về toàn bộ point cloud.
-- **Point size** và **Color** (RGB, Elevation, Intensity) chỉ đổi material của point cloud đã nạp, không convert hay tải lại dữ liệu.
+- **Point size** và **Color** (RGB, Elevation, Intensity, Classification) chỉ đổi material của point cloud đã nạp, không convert hay tải lại dữ liệu.
+- Màu mặc định: RGB nếu file có màu thật (giá trị `rgb` > 0); nếu không (ví dụ LiDAR NSW, `rgb` toàn 0) thì dùng Classification khi có thuộc tính `classification` thay đổi, còn lại dùng Elevation, và tuỳ chọn RGB bị vô hiệu. Chế độ Classification hiển thị chú giải các lớp ASPRS chuẩn với màu mặc định của Potree.
 - Viewer nạp `/api/pointcloud/:id/viewer/metadata.json`; cần chạy `./scripts/fetch-potree.sh` một lần để có `frontend/public/potree/`.
 
 ## Công cụ Measure (S2-D1)

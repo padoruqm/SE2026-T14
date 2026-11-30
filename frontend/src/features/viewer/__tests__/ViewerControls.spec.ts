@@ -24,6 +24,23 @@ describe('ViewerControls', () => {
     expect(wrapper.emitted('update:colorMode')).toEqual([['elevation']])
   })
 
+  it('disables the color modes the point cloud cannot show', () => {
+    const wrapper = mount(ViewerControls, {
+      props: { pointSize: 1, colorMode: 'elevation', disabledColorModes: ['rgb'] },
+    })
+
+    expect(wrapper.get('option[value="rgb"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('option[value="rgb"]').text()).toContain('not in this file')
+    expect(wrapper.get('option[value="elevation"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('option[value="intensity"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('enables every color mode by default', () => {
+    const wrapper = mountControls()
+
+    expect(wrapper.findAll('option[disabled]')).toHaveLength(0)
+  })
+
   it('emits resetView when the button is clicked', async () => {
     const wrapper = mountControls()
 

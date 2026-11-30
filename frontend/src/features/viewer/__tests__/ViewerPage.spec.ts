@@ -3,11 +3,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import ViewerPage from '../ViewerPage.vue'
 import { checkWebGL } from '../checkWebGL'
+import type { PointAttributeInfo } from '../colorModes'
 import { mountPotreeViewer, type PotreeViewerHandle } from '../potreeViewer'
 
 vi.mock('../checkWebGL', () => ({ checkWebGL: vi.fn<() => boolean>() }))
 vi.mock('../potreeViewer', () => ({
-  mountPotreeViewer: vi.fn<(element: HTMLElement, url: string) => Promise<PotreeViewerHandle>>(),
+  mountPotreeViewer: vi.fn<typeof mountPotreeViewer>(),
 }))
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -128,5 +129,178 @@ describe('ViewerPage states', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(mountPotreeViewer).toHaveBeenCalledOnce()
+  })
+})
+
+describe('ViewerPage color mode', () => {
+  const noColour = [
+    { name: 'rgba', min: [0, 0, 0], max: [0, 0, 0] },
+    { name: 'intensity', min: [0], max: [255] },
+  ]
+  const withColour = [{ name: 'rgba', min: [0, 0, 0], max: [255, 200, 90] }]
+
+  async function mountLoaded(attributes: PointAttributeInfo[]) {
+    const viewer = handle()
+    vi.mocked(mountPotreeViewer).mockImplementation((_element, _url, _potree, onLoad) => {
+      onLoad?.(attributes)
+      return Promise.resolve(viewer)
+    })
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(200, pointCloud())))
+    const wrapper = await mountPage()
+    return { wrapper, viewer }
+  }
+
+  it('starts in elevation and disables RGB when the points have no colour', async () => {
+    const { wrapper, viewer } = await mountLoaded(noColour)
+
+    expect(wrapper.get<HTMLSelectElement>('select').element.value).toBe('elevation')
+    expect(wrapper.get('option[value="rgb"]').attributes('disabled')).toBeDefined()
+    expect(viewer.setColorMode).toHaveBeenLastCalledWith('elevation')
+  })
+
+  it('keeps RGB as the default when the points have colour', async () => {
+    const { wrapper, viewer } = await mountLoaded(withColour)
+
+    expect(wrapper.get<HTMLSelectElement>('select').element.value).toBe('rgb')
+    expect(wrapper.get('option[value="rgb"]').attributes('disabled')).toBeUndefined()
+    expect(viewer.setColorMode).toHaveBeenLastCalledWith('rgb')
+  })
+
+  it('keeps the mode the user chose', async () => {
+    const { wrapper, viewer } = await mountLoaded(noColour)
+
+    await wrapper.get('select').setValue('intensity')
+
+    expect(viewer.setColorMode).toHaveBeenLastCalledWith('intensity')
+  })
+})
+
+describe('ViewerPage layout', () => {
+  async function mountReady() {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(200, pointCloud())))
+    return mountPage()
+  }
+
+  it('names the point cloud by its file and shows the id in muted text', async () => {
+    const wrapper = await mountReady()
+
+    expect(wrapper.get('h1').text()).toBe('survey.las')
+    expect(wrapper.get('.viewer-id').text()).toBe('pc_1')
+  })
+
+  it('puts the controls in a toolbar with a label on every control', async () => {
+    const wrapper = await mountReady()
+    const toolbar = wrapper.get('.viewer-toolbar')
+
+    expect(toolbar.find('input[type="range"]').exists()).toBe(true)
+    expect(toolbar.find('select').exists()).toBe(true)
+    expect(toolbar.text()).toContain('Reset view')
+    expect(wrapper.get('.viewer-stage').find('input').exists()).toBe(false)
+  })
+
+  it('shows each tool in its own tab of the side panel', async () => {
+    const wrapper = await mountReady()
+    const panel = (id: string) => wrapper.get(`#tabpanel-${id}`)
+
+    expect(panel('info').text()).toContain('Metadata')
+    expect(panel('measure').text()).toContain('Measure')
+    expect(panel('crop').text()).toContain('Crop region')
+    expect(panel('crop').text()).toContain('Crop point cloud')
+    expect(panel('download').text()).toContain('Download LAS/LAZ')
+  })
+
+  it('collapses and restores the side panel without losing the tools state', async () => {
+    const wrapper = await mountReady()
+    const toggle = wrapper.get('.panel-toggle')
+    const panel = wrapper.get('#side-panel')
+
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(toggle.attributes('aria-controls')).toBe('side-panel')
+    expect(panel.isVisible()).toBe(true)
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(panel.isVisible()).toBe(false)
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(panel.isVisible()).toBe(true)
+  })
+
+  it('marks a tool that is switched on on its tab', async () => {
+    const wrapper = await mountReady()
+
+    await wrapper.get('#tabpanel-measure button[aria-pressed]').trigger('click')
+
+    expect(wrapper.get('#tab-measure').text()).toContain('(in use)')
+  })
+
+  it('shows the classification legend over the canvas only in that mode', async () => {
+    const wrapper = await mountReady()
+    expect(wrapper.find('.classification-legend').exists()).toBe(false)
+
+    await wrapper.get('.viewer-toolbar select').setValue('classification')
+
+    expect(wrapper.find('.viewer-stage .classification-legend').exists()).toBe(true)
+    expect(wrapper.find('#side-panel .classification-legend').exists()).toBe(false)
+
+    await wrapper.get('.viewer-toolbar select').setValue('intensity')
+
+    expect(wrapper.find('.classification-legend').exists()).toBe(false)
+  })
+
+  describe('on a narrow viewport', () => {
+    let notifyViewportChange: (matches: boolean) => void = () => {}
+
+    function narrowViewport() {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('max-width: 899px'),
+        addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) =>
+          (notifyViewportChange = (matches) => listener({ matches } as MediaQueryListEvent)),
+        removeEventListener: () => {},
+      }))
+    }
+
+    it('keeps the side panel closed until the Panel button opens it', async () => {
+      narrowViewport()
+      const wrapper = await mountReady()
+      const toggle = wrapper.get('.panel-toggle')
+
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(wrapper.get('#side-panel').attributes('hidden')).toBeDefined()
+      expect(wrapper.findAll('[role="tabpanel"]')).toHaveLength(4)
+
+      await toggle.trigger('click')
+
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      expect(wrapper.get('#side-panel').attributes('hidden')).toBeUndefined()
+      expect(wrapper.get('#tabpanel-info').attributes('hidden')).toBeUndefined()
+    })
+
+    it('follows the viewport when it crosses the breakpoint', async () => {
+      narrowViewport()
+      const wrapper = await mountReady()
+      const toggle = wrapper.get('.panel-toggle')
+
+      notifyViewportChange(false)
+      await wrapper.vm.$nextTick()
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+
+      notifyViewportChange(true)
+      await wrapper.vm.$nextTick()
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+    })
+    it('starts the classification legend collapsed', async () => {
+      narrowViewport()
+      const wrapper = await mountReady()
+
+      await wrapper.get('.viewer-toolbar select').setValue('classification')
+
+      expect(wrapper.get('.classification-legend .toggle').attributes('aria-expanded')).toBe(
+        'false',
+      )
+    })
   })
 })

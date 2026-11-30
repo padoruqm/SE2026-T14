@@ -12,16 +12,26 @@ import {
 } from '@/features/crop'
 import type { Vec3 } from '@/features/measure'
 import { MeasurePanel, distanceUnit, formatLength, useMeasure } from '@/features/measure'
+import AppIcon from '@/shared/AppIcon.vue'
 import EmptyState from '@/shared/EmptyState.vue'
 import ErrorState from '@/shared/ErrorState.vue'
 import LoadingState from '@/shared/LoadingState.vue'
 import { apiBaseUrl } from '@/shared/config'
+import { NARROW_VIEWPORT, useMediaQuery } from '@/shared/useMediaQuery'
 
+import ClassificationLegend from './ClassificationLegend.vue'
+import DownloadPanel from './DownloadPanel.vue'
 import MetadataPanel from './MetadataPanel.vue'
 import ViewerCanvas from './ViewerCanvas.vue'
 import ViewerControls from './ViewerControls.vue'
+import ViewerSidePanel, { type SidePanelTab } from './ViewerSidePanel.vue'
 import { checkWebGL } from './checkWebGL'
-import type { ColorMode } from './potreeViewer'
+import {
+  disabledColorModes,
+  selectDefaultColorMode,
+  type ColorMode,
+  type PointAttributeInfo,
+} from './colorModes'
 import { usePointCloudMetadata } from './usePointCloudMetadata'
 
 const props = defineProps<{ id: string }>()
@@ -30,7 +40,23 @@ const webgl = checkWebGL()
 const { state, pointCloud, error, errorKind, reload } = usePointCloudMetadata(() => props.id)
 
 const pointSize = ref(1)
-const colorMode = ref<ColorMode>('rgb')
+const narrow = useMediaQuery(NARROW_VIEWPORT)
+// On narrow screens the panel is a sheet over the canvas, so it starts closed.
+const panelOpen = ref(!narrow.value)
+watch(narrow, (isNarrow) => (panelOpen.value = !isNarrow))
+const panelTab = ref<SidePanelTab>('info')
+// Until the cloud has loaded its attributes are unknown, so nothing is disabled yet.
+const pointAttributes = ref<PointAttributeInfo[] | null>(null)
+const chosenColorMode = ref<ColorMode | null>(null)
+const colorMode = computed<ColorMode>({
+  get: () =>
+    chosenColorMode.value ??
+    (pointAttributes.value ? selectDefaultColorMode(pointAttributes.value) : 'elevation'),
+  set: (mode) => (chosenColorMode.value = mode),
+})
+const unavailableColorModes = computed(() =>
+  pointAttributes.value ? disabledColorModes(pointAttributes.value) : [],
+)
 const canvas = useTemplateRef('canvas')
 const { active, points, coordinates, measurement, confirmingClear, ...measure } = useMeasure()
 const crs = computed(() => pointCloud.value?.metadata.crs ?? null)
@@ -63,12 +89,18 @@ function toggleCropPicking(): void {
 }
 
 const cropRequest = useCropRequest(() => props.id)
+const toolsInUse = computed<SidePanelTab[]>(() => [
+  ...(active.value ? (['measure'] as const) : []),
+  ...(crop.picking.value ? (['crop'] as const) : []),
+])
 
 // Opening another point cloud (such as a crop result) reuses this page, so the
 // region and measurement picked on the previous one must not carry over.
 watch(
   () => props.id,
   () => {
+    pointAttributes.value = null
+    chosenColorMode.value = null
     measure.reset()
     crop.stopPicking()
     crop.clear()
@@ -86,101 +118,271 @@ function onPick(point: Vec3): void {
 const url = computed(() => `${apiBaseUrl}/api/pointcloud/${props.id}/viewer/metadata.json`)
 const notFound = computed(() => state.value === 'error' && errorKind.value === 'notFound')
 const conversionFailed = computed(() => pointCloud.value?.status === 'failed')
+const unavailable = computed(
+  () => !webgl || state.value === 'loading' || state.value === 'error' || conversionFailed.value,
+)
 </script>
 
 <template>
-  <section>
-    <h1>Viewer</h1>
-    <p>Point cloud: {{ id }}</p>
+  <section class="viewer-page">
+    <div v-if="unavailable" class="viewer-state">
+      <h1 class="sr-only">Viewer</h1>
+      <p class="viewer-state-id muted">{{ id }}</p>
 
-    <ErrorState
-      v-if="!webgl"
-      title="3D view is not available"
-      message="Your browser could not start WebGL, which the viewer needs. Turn on hardware acceleration or try another browser, such as a current version of Chrome, Edge or Firefox."
-    >
-      <RouterLink to="/upload">Back to upload</RouterLink>
-    </ErrorState>
+      <ErrorState
+        v-if="!webgl"
+        title="3D view is not available"
+        message="Your browser could not start WebGL, which the viewer needs. Turn on hardware acceleration or try another browser, such as a current version of Chrome, Edge or Firefox."
+      >
+        <RouterLink to="/upload">Back to upload</RouterLink>
+      </ErrorState>
 
-    <LoadingState v-else-if="state === 'loading'" label="Loading point cloud…" />
+      <LoadingState v-else-if="state === 'loading'" label="Loading point cloud…" />
 
-    <ErrorState
-      v-else-if="notFound"
-      title="Point cloud not found"
-      message="This point cloud does not exist or was removed."
-    >
-      <RouterLink to="/upload">Back to upload</RouterLink>
-    </ErrorState>
+      <ErrorState
+        v-else-if="notFound"
+        title="Point cloud not found"
+        message="This point cloud does not exist or was removed."
+      >
+        <RouterLink to="/upload">Back to upload</RouterLink>
+      </ErrorState>
 
-    <ErrorState v-else-if="state === 'error'" :message="error ?? ''" retryable @retry="reload">
-      <RouterLink to="/upload">Back to upload</RouterLink>
-    </ErrorState>
+      <ErrorState v-else-if="state === 'error'" :message="error ?? ''" retryable @retry="reload">
+        <RouterLink to="/upload">Back to upload</RouterLink>
+      </ErrorState>
 
-    <ErrorState
-      v-else-if="conversionFailed"
-      title="Processing failed"
-      message="This point cloud could not be prepared for viewing. Upload the file again."
-    >
-      <RouterLink to="/upload">Back to upload</RouterLink>
-    </ErrorState>
+      <ErrorState
+        v-else
+        title="Processing failed"
+        message="This point cloud could not be prepared for viewing. Upload the file again."
+      >
+        <RouterLink to="/upload">Back to upload</RouterLink>
+      </ErrorState>
+    </div>
 
     <template v-else>
-      <EmptyState
-        v-if="state === 'empty'"
-        title="No details yet"
-        message="The file has no readable header information, but you can still try to view it."
-      />
-      <ViewerControls
-        v-model:point-size="pointSize"
-        v-model:color-mode="colorMode"
-        @reset-view="canvas?.resetView()"
-      />
-      <ViewerCanvas
-        :key="url"
-        ref="canvas"
-        :url="url"
-        :point-size="pointSize"
-        :color-mode="colorMode"
-        :measuring="active"
-        :picking="crop.picking.value"
-        :crop-bounds="cropOutline"
-        :crop-corners="crop.corners.value"
-        :measure-points="points"
-        :measure-label="measureLabel"
-        @pick="onPick"
-      />
-      <MeasurePanel
-        :active="active"
-        :coordinates="coordinates"
-        :measurement="measurement"
-        :confirming-clear="confirmingClear"
-        :crs="crs"
-        @toggle="toggleMeasure"
-        @request-clear="measure.requestClear"
-        @confirm-clear="measure.confirmClear"
-        @cancel-clear="measure.cancelClear"
-      />
-      <CropPanel
-        :picking="crop.picking.value"
-        :corner-count="crop.corners.value.length"
-        :selection="crop.selection.value"
-        :bounds="crop.bounds.value"
-        :error="crop.error.value"
-        :crs="crs"
-        @toggle-picking="toggleCropPicking"
-        @change="crop.setBounds"
-        @clear="crop.clear"
-      />
-      <CropRequest
-        :bounds="crop.bounds.value"
-        :state="cropRequest.state.value"
-        :progress="cropRequest.progress.value"
-        :result-id="cropRequest.resultId.value"
-        :error="cropRequest.error.value"
-        :retryable="cropRequest.retryable.value"
-        @submit="submitCrop"
-        @retry="cropRequest.retry"
-      />
-      <MetadataPanel :id="id" />
+      <div class="viewer-toolbar">
+        <div class="viewer-title">
+          <h1 :title="pointCloud?.filename">{{ pointCloud?.filename ?? 'Viewer' }}</h1>
+          <span class="viewer-id muted">{{ id }}</span>
+        </div>
+        <ViewerControls
+          v-model:point-size="pointSize"
+          v-model:color-mode="colorMode"
+          :disabled-color-modes="unavailableColorModes"
+          @reset-view="canvas?.resetView()"
+        />
+        <button
+          type="button"
+          class="panel-toggle"
+          aria-label="Side panel"
+          aria-controls="side-panel"
+          :aria-expanded="panelOpen"
+          @click="panelOpen = !panelOpen"
+        >
+          <AppIcon name="panel" />
+          Panel
+        </button>
+      </div>
+
+      <div class="viewer-body">
+        <div class="viewer-stage">
+          <ViewerCanvas
+            :key="url"
+            ref="canvas"
+            :url="url"
+            :point-size="pointSize"
+            :color-mode="colorMode"
+            :measuring="active"
+            :picking="crop.picking.value"
+            :crop-bounds="cropOutline"
+            :crop-corners="crop.corners.value"
+            :measure-points="points"
+            :measure-label="measureLabel"
+            @pick="onPick"
+            @loaded="pointAttributes = $event"
+          />
+          <div v-if="state === 'empty'" class="viewer-notice">
+            <EmptyState
+              title="No details yet"
+              message="The file has no readable header information, but you can still try to view it."
+            />
+          </div>
+          <div v-if="colorMode === 'classification'" class="viewer-legend">
+            <ClassificationLegend />
+          </div>
+        </div>
+
+        <ViewerSidePanel
+          id="side-panel"
+          v-model:tab="panelTab"
+          :in-use="toolsInUse"
+          :hidden="!panelOpen"
+        >
+          <template #info>
+            <MetadataPanel :id="id" />
+          </template>
+          <template #measure>
+            <MeasurePanel
+              :active="active"
+              :coordinates="coordinates"
+              :measurement="measurement"
+              :confirming-clear="confirmingClear"
+              :crs="crs"
+              @toggle="toggleMeasure"
+              @request-clear="measure.requestClear"
+              @confirm-clear="measure.confirmClear"
+              @cancel-clear="measure.cancelClear"
+            />
+          </template>
+          <template #crop>
+            <CropPanel
+              :picking="crop.picking.value"
+              :corner-count="crop.corners.value.length"
+              :selection="crop.selection.value"
+              :bounds="crop.bounds.value"
+              :error="crop.error.value"
+              :crs="crs"
+              @toggle-picking="toggleCropPicking"
+              @change="crop.setBounds"
+              @clear="crop.clear"
+            />
+            <CropRequest
+              :bounds="crop.bounds.value"
+              :state="cropRequest.state.value"
+              :progress="cropRequest.progress.value"
+              :result-id="cropRequest.resultId.value"
+              :error="cropRequest.error.value"
+              :retryable="cropRequest.retryable.value"
+              @submit="submitCrop"
+              @retry="cropRequest.retry"
+            />
+          </template>
+          <template #download>
+            <DownloadPanel
+              v-if="pointCloud"
+              :id="id"
+              :filename="pointCloud.filename"
+              :ready="pointCloud.status === 'ready'"
+            />
+          </template>
+        </ViewerSidePanel>
+      </div>
     </template>
   </section>
 </template>
+
+<style scoped>
+.viewer-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.viewer-state {
+  padding: var(--space-5) var(--space-4);
+}
+
+.viewer-state-id {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.viewer-toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  min-height: var(--toolbar-h);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.viewer-title {
+  display: flex;
+  flex: 1 1 12rem;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.viewer-title h1 {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-lg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-id {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.panel-toggle[aria-expanded='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.viewer-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.viewer-notice {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  left: var(--space-3);
+  z-index: 2;
+}
+
+.viewer-legend {
+  position: absolute;
+  bottom: var(--space-3);
+  left: var(--space-3);
+  z-index: 2;
+}
+
+@media (max-width: 899px) {
+  .viewer-toolbar {
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .viewer-id {
+    display: none;
+  }
+
+  /* Title and panel button share the first row, the controls get the second. */
+  .viewer-title {
+    flex-basis: 0;
+  }
+
+  .panel-toggle {
+    order: 2;
+  }
+
+  .viewer-toolbar :deep(.viewer-controls) {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .viewer-legend {
+    top: var(--space-3);
+    bottom: auto;
+  }
+}
+</style>

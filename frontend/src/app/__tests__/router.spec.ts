@@ -47,4 +47,15 @@ describe('app routing', () => {
       '/api/pointcloud/abc',
     )
   })
+
+  it('shows the app name and a main navigation with the upload link', async () => {
+    const { wrapper } = await mountAt('/upload')
+
+    expect(wrapper.get('header').text()).toContain('Point Cloud Explorer')
+    const nav = wrapper.get('nav[aria-label="Main"]')
+    expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['Upload', '/upload'],
+    ])
+    expect(wrapper.get('main').text()).toContain('Upload point cloud')
+  })
 })
