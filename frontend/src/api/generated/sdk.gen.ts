@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetJobData, GetJobErrors, GetJobResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses } from './types.gen';
+import type { ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetJobData, GetJobErrors, GetJobResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -37,6 +37,27 @@ export const uploadPointCloud = <ThrowOnError extends boolean = false>(options: 
         ...options.headers
     }
 });
+
+/**
+ * List all point clouds, newest first
+ *
+ * Every item has the same shape as the response of `getPointCloud`.
+ * Point clouds whose data is no longer available are left out, as
+ * `getPointCloud` answers 410 for them. Point clouds stored before creation
+ * times were recorded come last.
+ *
+ */
+export const listPointClouds = <ThrowOnError extends boolean = false>(options?: Options<ListPointCloudsData, ThrowOnError>): RequestResult<ListPointCloudsResponses, ListPointCloudsErrors, ThrowOnError> => (options?.client ?? client).get<ListPointCloudsResponses, ListPointCloudsErrors, ThrowOnError>({ url: '/api/pointcloud', ...options });
+
+/**
+ * Delete a point cloud with its files and metadata
+ *
+ * Removes the uploaded file, the converted viewer files and the metadata
+ * record. Point clouds cropped from this one are kept: their `sourceId`
+ * stays as it was, but it no longer resolves.
+ *
+ */
+export const deletePointCloud = <ThrowOnError extends boolean = false>(options: Options<DeletePointCloudData, ThrowOnError>): RequestResult<DeletePointCloudResponses, DeletePointCloudErrors, ThrowOnError> => (options.client ?? client).delete<DeletePointCloudResponses, DeletePointCloudErrors, ThrowOnError>({ url: '/api/pointcloud/{id}', ...options });
 
 /**
  * Get a point cloud with its metadata and viewer URL

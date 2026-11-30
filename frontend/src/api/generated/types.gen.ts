@@ -149,6 +149,69 @@ export type UploadPointCloudResponses = {
 
 export type UploadPointCloudResponse = UploadPointCloudResponses[keyof UploadPointCloudResponses];
 
+export type ListPointCloudsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/pointcloud';
+};
+
+export type ListPointCloudsErrors = {
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ListPointCloudsError = ListPointCloudsErrors[keyof ListPointCloudsErrors];
+
+export type ListPointCloudsResponses = {
+    /**
+     * All point clouds, newest first; empty when there are none
+     */
+    200: Array<PointCloudDetail>;
+};
+
+export type ListPointCloudsResponse = ListPointCloudsResponses[keyof ListPointCloudsResponses];
+
+export type DeletePointCloudData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque point cloud ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/pointcloud/{id}';
+};
+
+export type DeletePointCloudErrors = {
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * A conversion or crop job is still queued or running for this point cloud
+     */
+    409: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type DeletePointCloudError = DeletePointCloudErrors[keyof DeletePointCloudErrors];
+
+export type DeletePointCloudResponses = {
+    /**
+     * Point cloud deleted
+     */
+    204: void;
+};
+
+export type DeletePointCloudResponse = DeletePointCloudResponses[keyof DeletePointCloudResponses];
+
 export type GetPointCloudData = {
     body?: never;
     path: {
