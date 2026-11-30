@@ -253,6 +253,8 @@ describe('opening the crop result', () => {
     expect(vi.mocked(mountPotreeViewer)).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.stringContaining('/api/pointcloud/pc_crop/viewer/metadata.json'),
+      undefined,
+      expect.any(Function),
     )
     expect(page.wrapper.text()).toContain('survey-crop.laz')
     expect(page.wrapper.find('.measure-panel .measure-results').exists()).toBe(false)

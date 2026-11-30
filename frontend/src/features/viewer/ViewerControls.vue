@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import type { ColorMode } from './potreeViewer'
+import { COLOR_MODE_OPTIONS, type ColorMode } from './colorModes'
 
 const pointSize = defineModel<number>('pointSize', { required: true })
 const colorMode = defineModel<ColorMode>('colorMode', { required: true })
 
+withDefaults(defineProps<{ disabledColorModes?: ColorMode[] }>(), {
+  disabledColorModes: () => [],
+})
 defineEmits<{ resetView: [] }>()
 </script>
 
@@ -16,9 +19,15 @@ defineEmits<{ resetView: [] }>()
     <label>
       Color
       <select v-model="colorMode">
-        <option value="rgb">RGB</option>
-        <option value="elevation">Elevation</option>
-        <option value="intensity">Intensity</option>
+        <option
+          v-for="option in COLOR_MODE_OPTIONS"
+          :key="option.value"
+          :value="option.value"
+          :disabled="disabledColorModes.includes(option.value)"
+        >
+          {{ option.label
+          }}{{ disabledColorModes.includes(option.value) ? ' (not in this file)' : '' }}
+        </option>
       </select>
     </label>
     <button type="button" @click="$emit('resetView')">Reset view</button>

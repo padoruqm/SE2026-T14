@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
+import type { PointAttributeInfo } from '../colorModes'
 import { mountPotreeViewer, type PotreeGlobal } from '../potreeViewer'
 
 function fakePotree() {
@@ -35,7 +36,21 @@ function fakePotree() {
 }
 
 function cloud() {
-  return { material: { size: 1, activeAttributeName: 'rgba' } }
+  return {
+    material: { size: 1, activeAttributeName: 'rgba' },
+    getAttributes: () => ({
+      attributes: [
+        { name: 'intensity', range: [0, 255] },
+        {
+          name: 'rgba',
+          range: [
+            [0, 0, 0],
+            [0, 0, 0],
+          ],
+        },
+      ],
+    }),
+  }
 }
 
 describe('mountPotreeViewer', () => {
@@ -52,6 +67,38 @@ describe('mountPotreeViewer', () => {
     expect(potree.loadPointCloud).toHaveBeenCalledWith('/data/pc_1/metadata.json')
     expect(viewer.scene.addPointCloud).toHaveBeenCalledWith(pointcloud)
     expect(viewer.fitToScreen).toHaveBeenCalled()
+  })
+
+  it('reports the attributes of the loaded cloud with one value per channel', async () => {
+    const { potree, loaded } = fakePotree()
+    const onLoad = vi.fn<(attributes: PointAttributeInfo[]) => void>()
+
+    await mountPotreeViewer(document.createElement('div'), '/cloud.json', potree, onLoad)
+    expect(onLoad).not.toHaveBeenCalled()
+    loaded(cloud())
+    await flushPromises()
+
+    expect(onLoad).toHaveBeenCalledExactlyOnceWith([
+      { name: 'intensity', min: [0], max: [255] },
+      { name: 'rgba', min: [0, 0, 0], max: [0, 0, 0] },
+    ])
+  })
+
+  it('does not report attributes of a cloud that finishes loading after dispose', async () => {
+    const { potree, loaded } = fakePotree()
+    const onLoad = vi.fn<(attributes: PointAttributeInfo[]) => void>()
+    const handle = await mountPotreeViewer(
+      document.createElement('div'),
+      '/cloud.json',
+      potree,
+      onLoad,
+    )
+
+    handle.dispose()
+    loaded(cloud())
+    await flushPromises()
+
+    expect(onLoad).not.toHaveBeenCalled()
   })
 
   it('stops rendering, releases the WebGL context and empties the element on dispose', async () => {

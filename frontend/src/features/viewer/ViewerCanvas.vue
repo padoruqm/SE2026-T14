@@ -5,7 +5,8 @@ import { CropOverlay, type CropBounds } from '@/features/crop'
 import { MeasureOverlay, type Vec3 } from '@/features/measure'
 import ErrorState from '@/shared/ErrorState.vue'
 
-import { mountPotreeViewer, type ColorMode, type PotreeViewerHandle } from './potreeViewer'
+import type { ColorMode, PointAttributeInfo } from './colorModes'
+import { mountPotreeViewer, type PotreeViewerHandle } from './potreeViewer'
 
 const props = withDefaults(
   defineProps<{
@@ -29,7 +30,7 @@ const props = withDefaults(
     measureLabel: null,
   },
 )
-const emit = defineEmits<{ pick: [point: Vec3] }>()
+const emit = defineEmits<{ pick: [point: Vec3]; loaded: [attributes: PointAttributeInfo[]] }>()
 
 const element = ref<HTMLElement | null>(null)
 const error = ref<string | null>(null)
@@ -86,7 +87,9 @@ async function load(): Promise<void> {
   handle?.dispose()
   handle = null
   try {
-    const mounted = await mountPotreeViewer(element.value!, props.url)
+    const mounted = await mountPotreeViewer(element.value!, props.url, undefined, (attributes) => {
+      if (current === attempt) emit('loaded', attributes)
+    })
     if (unmounted || current !== attempt) return mounted.dispose()
     handle = mounted
     handle.setPointSize(props.pointSize)

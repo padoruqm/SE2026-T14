@@ -21,7 +21,12 @@ import MetadataPanel from './MetadataPanel.vue'
 import ViewerCanvas from './ViewerCanvas.vue'
 import ViewerControls from './ViewerControls.vue'
 import { checkWebGL } from './checkWebGL'
-import type { ColorMode } from './potreeViewer'
+import {
+  disabledColorModes,
+  selectDefaultColorMode,
+  type ColorMode,
+  type PointAttributeInfo,
+} from './colorModes'
 import { usePointCloudMetadata } from './usePointCloudMetadata'
 
 const props = defineProps<{ id: string }>()
@@ -30,7 +35,18 @@ const webgl = checkWebGL()
 const { state, pointCloud, error, errorKind, reload } = usePointCloudMetadata(() => props.id)
 
 const pointSize = ref(1)
-const colorMode = ref<ColorMode>('rgb')
+// Until the cloud has loaded its attributes are unknown, so nothing is disabled yet.
+const pointAttributes = ref<PointAttributeInfo[] | null>(null)
+const chosenColorMode = ref<ColorMode | null>(null)
+const colorMode = computed<ColorMode>({
+  get: () =>
+    chosenColorMode.value ??
+    (pointAttributes.value ? selectDefaultColorMode(pointAttributes.value) : 'elevation'),
+  set: (mode) => (chosenColorMode.value = mode),
+})
+const unavailableColorModes = computed(() =>
+  pointAttributes.value ? disabledColorModes(pointAttributes.value) : [],
+)
 const canvas = useTemplateRef('canvas')
 const { active, points, coordinates, measurement, confirmingClear, ...measure } = useMeasure()
 const crs = computed(() => pointCloud.value?.metadata.crs ?? null)
@@ -69,6 +85,8 @@ const cropRequest = useCropRequest(() => props.id)
 watch(
   () => props.id,
   () => {
+    pointAttributes.value = null
+    chosenColorMode.value = null
     measure.reset()
     crop.stopPicking()
     crop.clear()
@@ -132,6 +150,7 @@ const conversionFailed = computed(() => pointCloud.value?.status === 'failed')
       <ViewerControls
         v-model:point-size="pointSize"
         v-model:color-mode="colorMode"
+        :disabled-color-modes="unavailableColorModes"
         @reset-view="canvas?.resetView()"
       />
       <ViewerCanvas
@@ -147,6 +166,7 @@ const conversionFailed = computed(() => pointCloud.value?.status === 'failed')
         :measure-points="points"
         :measure-label="measureLabel"
         @pick="onPick"
+        @loaded="pointAttributes = $event"
       />
       <MeasurePanel
         :active="active"

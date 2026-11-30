@@ -3,11 +3,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import ViewerPage from '../ViewerPage.vue'
 import { checkWebGL } from '../checkWebGL'
+import type { PointAttributeInfo } from '../colorModes'
 import { mountPotreeViewer, type PotreeViewerHandle } from '../potreeViewer'
 
 vi.mock('../checkWebGL', () => ({ checkWebGL: vi.fn<() => boolean>() }))
 vi.mock('../potreeViewer', () => ({
-  mountPotreeViewer: vi.fn<(element: HTMLElement, url: string) => Promise<PotreeViewerHandle>>(),
+  mountPotreeViewer: vi.fn<typeof mountPotreeViewer>(),
 }))
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -128,5 +129,48 @@ describe('ViewerPage states', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(mountPotreeViewer).toHaveBeenCalledOnce()
+  })
+})
+
+describe('ViewerPage color mode', () => {
+  const noColour = [
+    { name: 'rgba', min: [0, 0, 0], max: [0, 0, 0] },
+    { name: 'intensity', min: [0], max: [255] },
+  ]
+  const withColour = [{ name: 'rgba', min: [0, 0, 0], max: [255, 200, 90] }]
+
+  async function mountLoaded(attributes: PointAttributeInfo[]) {
+    const viewer = handle()
+    vi.mocked(mountPotreeViewer).mockImplementation((_element, _url, _potree, onLoad) => {
+      onLoad?.(attributes)
+      return Promise.resolve(viewer)
+    })
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(200, pointCloud())))
+    const wrapper = await mountPage()
+    return { wrapper, viewer }
+  }
+
+  it('starts in elevation and disables RGB when the points have no colour', async () => {
+    const { wrapper, viewer } = await mountLoaded(noColour)
+
+    expect(wrapper.get<HTMLSelectElement>('select').element.value).toBe('elevation')
+    expect(wrapper.get('option[value="rgb"]').attributes('disabled')).toBeDefined()
+    expect(viewer.setColorMode).toHaveBeenLastCalledWith('elevation')
+  })
+
+  it('keeps RGB as the default when the points have colour', async () => {
+    const { wrapper, viewer } = await mountLoaded(withColour)
+
+    expect(wrapper.get<HTMLSelectElement>('select').element.value).toBe('rgb')
+    expect(wrapper.get('option[value="rgb"]').attributes('disabled')).toBeUndefined()
+    expect(viewer.setColorMode).toHaveBeenLastCalledWith('rgb')
+  })
+
+  it('keeps the mode the user chose', async () => {
+    const { wrapper, viewer } = await mountLoaded(noColour)
+
+    await wrapper.get('select').setValue('intensity')
+
+    expect(viewer.setColorMode).toHaveBeenLastCalledWith('intensity')
   })
 })
