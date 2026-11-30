@@ -36,6 +36,11 @@ REGION = {
 }
 
 
+def _polygon_extent(polygon) -> dict[str, float]:
+    xs, ys = zip(*polygon)
+    return {"minX": min(xs), "minY": min(ys), "maxX": max(xs), "maxY": max(ys)}
+
+
 class FakeCrop:
     """Writes a cropped file and the summary PdalCropProcessor writes."""
 
@@ -56,7 +61,7 @@ class FakeCrop:
         out = context.output_directory
         out.mkdir()
         fmt = parameters["output_format"]
-        b = parameters["bounds"]
+        b = parameters.get("bounds") or _polygon_extent(parameters["polygon"])
         (out / f"cropped.{fmt}").write_bytes(
             build_las(
                 point_count=self.point_count,
@@ -210,6 +215,35 @@ class CropJobTest(unittest.TestCase):
         self.assertEqual(f"{source_id}.las", source.name)
         self.assertEqual({"bounds": REGION, "output_format": "las"}, dict(parameters))
         self.assertEqual("cropped.las", self.convert.inputs[0].name)
+
+    def test_passes_a_polygon_with_its_mode_and_height_range_to_the_crop(self) -> None:
+        client = self._client()
+        source_id = self._upload(client)
+        triangle = [[500010.0, 2000010.0], [500050.0, 2000010.0], [500030.0, 2000040.0]]
+
+        response = client.post(
+            f"/api/pointcloud/{source_id}/crop",
+            json={
+                "polygon": [*triangle, triangle[0]],
+                "mode": "outside",
+                "zRange": {"minZ": 12.0, "maxZ": 18.0},
+                "outputFormat": "las",
+            },
+        )
+        self.assertEqual(202, response.status_code, response.text)
+        finished = self._wait(client, response.json()["id"])
+
+        self.assertEqual("succeeded", finished["state"])
+        _, parameters = self.crop.calls[0]
+        self.assertEqual(
+            {
+                "polygon": triangle,
+                "mode": "outside",
+                "z_range": {"minZ": 12.0, "maxZ": 18.0},
+                "output_format": "las",
+            },
+            dict(parameters),
+        )
 
     def test_laz_is_the_default_output_format(self) -> None:
         client = self._client()

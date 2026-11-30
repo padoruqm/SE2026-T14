@@ -131,6 +131,27 @@ class OpenApiContractTest(unittest.TestCase):
             implemented["CropRequest"]["properties"]["outputFormat"]["enum"],
         )
 
+    def test_crop_polygon_request_matches_the_contract(self) -> None:
+        contract = self.spec["components"]["schemas"]
+        implemented = self.implemented["components"]["schemas"]
+        contract_request = contract["CropRequest"]["properties"]
+        implemented_request = implemented["CropRequest"]["properties"]
+
+        self.assertEqual(
+            contract_request["mode"]["enum"],
+            implemented_request["mode"]["anyOf"][0]["enum"],
+        )
+        self.assertEqual(
+            contract_request["polygon"]["minItems"],
+            implemented_request["polygon"]["anyOf"][0]["minItems"],
+        )
+        self.assertEqual(
+            _properties(contract["ZRange"]), _properties(implemented["ZRange"])
+        )
+        self.assertEqual(
+            set(contract["ZRange"]["required"]), set(implemented["ZRange"]["required"])
+        )
+
     def test_job_response_has_the_contract_fields(self) -> None:
         contract = self.spec["components"]["schemas"]["Job"]
         implemented = self.implemented["components"]["schemas"]["JobResponse"]
