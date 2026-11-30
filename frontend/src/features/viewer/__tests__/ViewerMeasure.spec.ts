@@ -77,7 +77,7 @@ async function mountPage(crs: string | null = 'EPSG:32648') {
 }
 
 function button(wrapper: Awaited<ReturnType<typeof mountPage>>['wrapper'], label: string) {
-  const found = wrapper.findAll('button').find((b) => b.text() === label)
+  const found = wrapper.findAll('button:not([role="tab"])').find((b) => b.text() === label)
   if (!found) throw new Error(`no "${label}" button`)
   return found
 }

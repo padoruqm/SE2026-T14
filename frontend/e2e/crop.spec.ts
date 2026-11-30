@@ -92,6 +92,7 @@ test('select a region in the viewer and send it to be cropped', async ({ page })
   await page.goto(`/viewer/${ID}`)
   const canvas = page.locator('.viewer-canvas canvas')
   await expect(canvas).toBeVisible()
+  await page.getByRole('tab', { name: 'Crop' }).click()
   const box = (await canvas.boundingBox())!
   const cropButton = page.getByRole('button', { name: 'Crop point cloud' })
   await expect(cropButton).toBeDisabled()
@@ -138,6 +139,7 @@ test('a region outside the point cloud cannot be sent', async ({ page }) => {
   const cropRequests = await mockBackend(page)
   await page.goto(`/viewer/${ID}`)
   await expect(page.locator('.viewer-canvas canvas')).toBeVisible()
+  await page.getByRole('tab', { name: 'Crop' }).click()
 
   const fields = page.locator('.crop-fields input')
   const outside = [600000, 600010, 3000000, 3000010, 0, 5]

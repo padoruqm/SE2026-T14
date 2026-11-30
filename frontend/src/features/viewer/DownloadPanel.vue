@@ -86,15 +86,16 @@ async function download(): Promise<void> {
 
 <template>
   <section class="download-panel" aria-labelledby="download-heading" :aria-busy="downloading">
-    <h3 id="download-heading">Download</h3>
-    <button type="button" :disabled="!ready || downloading" @click="download">
+    <h2 id="download-heading">Download</h2>
+    <p class="muted">Get the point cloud as a LAS/LAZ file.</p>
+    <button type="button" class="primary" :disabled="!ready || downloading" @click="download">
       {{ downloading ? 'Preparing download…' : 'Download LAS/LAZ' }}
     </button>
-    <p v-if="!ready" class="download-hint">
+    <p v-if="!ready" class="download-hint muted">
       Download is available once processing is complete.
     </p>
-    <p v-if="success" role="status">{{ success }}</p>
-    <p v-if="error" role="alert" class="download-error">{{ error }}</p>
+    <p v-if="success" role="status" class="download-success">{{ success }}</p>
+    <p v-if="error" role="alert" class="error-text">{{ error }}</p>
   </section>
 </template>
 
@@ -103,18 +104,14 @@ async function download(): Promise<void> {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.5rem;
+  gap: var(--space-3);
 }
 
-.download-panel h3 {
+.download-panel h2 {
   margin-bottom: 0;
 }
 
-.download-hint {
-  color: #555;
-}
-
-.download-error {
-  color: #b00020;
+.download-success {
+  color: var(--color-success);
 }
 </style>

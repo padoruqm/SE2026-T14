@@ -46,8 +46,8 @@ const statusText = computed(() => {
   <section class="crop-request" aria-labelledby="crop-request-heading">
     <h3 id="crop-request-heading">Crop</h3>
 
-    <label>
-      Output format
+    <label class="crop-format">
+      <span>Output format</span>
       <select v-model="format" :disabled="busy">
         <option value="laz">LAZ (compressed)</option>
         <option value="las">LAS</option>
@@ -56,17 +56,16 @@ const statusText = computed(() => {
 
     <button
       type="button"
+      class="primary"
       :disabled="!canSubmit"
       aria-describedby="crop-request-hint"
       @click="emit('submit', format)"
     >
       Crop point cloud
     </button>
-    <p v-if="!bounds" id="crop-request-hint" class="crop-request-hint">
-      Select a valid region to crop.
-    </p>
+    <p v-if="!bounds" id="crop-request-hint" class="muted">Select a valid region to crop.</p>
 
-    <div role="status">
+    <div role="status" class="crop-request-status">
       <p v-if="statusText">{{ statusText }}</p>
       <progress
         v-if="state === 'running' && progress !== null"
@@ -79,8 +78,8 @@ const statusText = computed(() => {
       </RouterLink>
     </div>
 
-    <div v-if="state === 'failed' && error">
-      <p role="alert" class="crop-request-error">{{ error }}</p>
+    <div v-if="state === 'failed' && error" class="crop-request-failure">
+      <p role="alert" class="error-text">{{ error }}</p>
       <button v-if="retryable" type="button" @click="emit('retry')">Try again</button>
     </div>
   </section>
@@ -90,15 +89,42 @@ const statusText = computed(() => {
 .crop-request {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.crop-request h3 {
+  margin-bottom: 0;
+}
+
+.crop-format {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.crop-format select {
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.crop-request-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Stays in the page as a live region without adding a gap while empty. */
+.crop-request-status:empty {
+  position: absolute;
+}
+
+.crop-request-failure {
+  display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 0.5rem;
-}
-
-.crop-request-hint {
-  color: #555;
-}
-
-.crop-request-error {
-  color: #b00020;
+  gap: var(--space-2);
 }
 </style>

@@ -1,14 +1,31 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+
+import AppIcon from '@/shared/AppIcon.vue'
+
 import { CLASSIFICATION_LEGEND } from './classificationLegend'
+
+const open = ref(true)
 </script>
 
 <template>
   <section class="classification-legend" aria-labelledby="classification-legend-title">
-    <h2 id="classification-legend-title">Classification</h2>
-    <ul>
+    <h2 id="classification-legend-title">
+      <button
+        type="button"
+        class="toggle"
+        :aria-expanded="open"
+        aria-controls="classification-legend-list"
+        @click="open = !open"
+      >
+        Classification
+        <AppIcon name="chevron" :size="14" :class="{ collapsed: !open }" />
+      </button>
+    </h2>
+    <ul v-show="open" id="classification-legend-list">
       <li v-for="entry in CLASSIFICATION_LEGEND" :key="entry.code ?? 'other'">
         <span class="swatch" :style="{ backgroundColor: entry.color }" aria-hidden="true" />
-        <span v-if="entry.code !== null" class="code">{{ entry.code }}</span>
+        <span class="code">{{ entry.code }}</span>
         {{ entry.label }}
       </li>
     </ul>
@@ -17,34 +34,59 @@ import { CLASSIFICATION_LEGEND } from './classificationLegend'
 
 <style scoped>
 .classification-legend {
-  margin-bottom: 0.5rem;
+  min-width: 11.5rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-overlay);
+  backdrop-filter: blur(6px);
+  font-size: var(--text-sm);
 }
 
 h2 {
-  font-size: 1rem;
-  margin: 0 0 0.25rem;
+  font-size: var(--text-sm);
+}
+
+.toggle {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+}
+
+.collapsed {
+  transform: rotate(-90deg);
 }
 
 ul {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
-  padding: 0;
+  padding: 0 var(--space-3) var(--space-3);
   list-style: none;
 }
 
+li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .swatch {
-  display: inline-block;
-  width: 0.9em;
-  height: 0.9em;
-  margin-right: 0.35em;
-  border: 1px solid #888;
-  vertical-align: -0.1em;
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 2px;
 }
 
 .code {
-  color: #555;
-  margin-right: 0.25em;
+  min-width: 1.25em;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 </style>

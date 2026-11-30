@@ -102,7 +102,7 @@ async function mountPage(fetchImpl: (input: RequestInfo | URL) => Promise<Respon
 type Page = Awaited<ReturnType<typeof mountPage>>
 
 function button(page: Page, label: string) {
-  const found = page.wrapper.findAll('button').find((b) => b.text() === label)
+  const found = page.wrapper.findAll('button:not([role="tab"])').find((b) => b.text() === label)
   if (!found) throw new Error(`no "${label}" button`)
   return found
 }

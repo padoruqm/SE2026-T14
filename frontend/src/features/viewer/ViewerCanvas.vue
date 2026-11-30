@@ -112,8 +112,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div>
-    <ErrorState v-if="error" :message="error" retryable @retry="load" />
+  <div class="viewer-canvas-root">
     <div class="viewer-frame">
       <div ref="element" class="viewer-canvas" />
       <CropOverlay
@@ -129,17 +128,36 @@ onBeforeUnmount(() => {
         :label="measureLabel"
       />
     </div>
+    <div v-if="error" class="viewer-canvas-error">
+      <ErrorState :message="error" retryable @retry="load" />
+    </div>
   </div>
 </template>
 
 <style scoped>
-.viewer-frame {
+.viewer-canvas-root {
   position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.viewer-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
 }
 
 .viewer-canvas {
-  position: relative;
-  width: 100%;
-  height: 70vh;
+  position: absolute;
+  inset: 0;
+}
+
+.viewer-canvas-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
 }
 </style>

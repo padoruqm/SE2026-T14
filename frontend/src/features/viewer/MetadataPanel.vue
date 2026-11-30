@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
-import DownloadPanel from './DownloadPanel.vue'
 import { boundsRows, formatPointCount } from './formatMetadata'
 import { usePointCloudMetadata } from './usePointCloudMetadata'
 
@@ -76,58 +75,73 @@ const rows = computed(() => (metadata.value?.bounds ? boundsRows(metadata.value.
           </tr>
         </tbody>
       </table>
-      <p v-else>Bounds: Not available</p>
+      <p v-else class="muted">Bounds: Not available</p>
     </template>
-
-    <DownloadPanel
-      v-if="pointCloud"
-      :id="id"
-      :filename="pointCloud.filename"
-      :ready="pointCloud.status === 'ready'"
-    />
   </section>
 </template>
 
 <style scoped>
+.metadata-panel h2 {
+  margin-bottom: var(--space-3);
+}
+
 .metadata-summary {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
 }
 
 .metadata-summary dt {
-  font-weight: 600;
+  color: var(--color-text-muted);
 }
 
 .metadata-summary dd {
-  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .metadata-bounds {
+  width: 100%;
+  margin-top: var(--space-4);
   border-collapse: collapse;
-  margin-top: 0.75rem;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .metadata-bounds caption {
-  text-align: left;
+  margin-bottom: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
   font-weight: 600;
-  margin-bottom: 0.25rem;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
 }
 
 .metadata-bounds th,
 .metadata-bounds td {
-  padding: 0.25rem 0.75rem;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
   text-align: right;
-  border-bottom: 1px solid #ddd;
+}
+
+.metadata-bounds thead th {
+  color: var(--color-text-muted);
+  font-weight: 500;
 }
 
 .metadata-bounds th[scope='row'],
 .metadata-bounds th[scope='col']:first-child {
+  padding-left: 0;
   text-align: left;
 }
 
+.metadata-bounds td:last-child,
+.metadata-bounds th:last-child {
+  padding-right: 0;
+}
+
 .metadata-error {
-  color: #b00020;
+  margin-bottom: var(--space-2);
+  color: var(--color-danger);
 }
 </style>

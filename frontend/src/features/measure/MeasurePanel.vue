@@ -54,12 +54,12 @@ watch(
       {{ active ? 'Stop measuring' : 'Measure' }}
     </button>
 
-    <p v-if="active && !hasResult">
+    <p v-if="active && !hasResult" class="muted">
       Click a point in the viewer to read its coordinates, then a second point to measure the
       distance.
     </p>
 
-    <div role="status">
+    <div role="status" class="measure-status">
       <dl v-if="coordinates" class="measure-results">
         <dt>X</dt>
         <dd>{{ axis(coordinates.x) }}</dd>
@@ -74,7 +74,7 @@ watch(
           This point cloud uses angular coordinates (degrees), so a straight-line distance would be
           meaningless. Use a projected CRS to measure distances.
         </p>
-        <dl v-else class="measure-results">
+        <dl v-else class="measure-results measure-distances">
           <dt>Distance</dt>
           <dd>{{ length(measurement.distance) }}</dd>
           <dt>Horizontal</dt>
@@ -95,31 +95,83 @@ watch(
       <button type="button" @click="$emit('requestClear')">Clear measurement</button>
     </div>
 
-    <div v-if="confirmingClear" role="group" aria-labelledby="measure-confirm">
+    <div
+      v-if="confirmingClear"
+      role="group"
+      aria-labelledby="measure-confirm"
+      class="measure-confirm"
+    >
       <p id="measure-confirm">Delete this measurement? The point cloud is not changed.</p>
-      <button type="button" @click="$emit('confirmClear')">Delete</button>
-      <button ref="keepButton" type="button" @click="$emit('cancelClear')">Keep</button>
+      <div class="measure-confirm-actions">
+        <button type="button" class="danger" @click="$emit('confirmClear')">Delete</button>
+        <button ref="keepButton" type="button" @click="$emit('cancelClear')">Keep</button>
+      </div>
     </div>
   </section>
 </template>
 
 <style scoped>
+.measure-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.measure-panel h2 {
+  margin-bottom: 0;
+}
+
+.measure-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Stays in the page as a live region without adding a gap while empty. */
+.measure-status:empty {
+  position: absolute;
+}
+
 .measure-results {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
   font-variant-numeric: tabular-nums;
 }
 
 .measure-results dt {
-  font-weight: 600;
+  color: var(--color-text-muted);
 }
 
 .measure-results dd {
-  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.measure-distances dd {
+  font-weight: 600;
 }
 
 .measure-warning {
-  color: #b00020;
+  padding: var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius);
+  color: var(--color-warning);
+}
+
+.measure-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.measure-confirm-actions {
+  display: flex;
+  gap: var(--space-2);
 }
 </style>
