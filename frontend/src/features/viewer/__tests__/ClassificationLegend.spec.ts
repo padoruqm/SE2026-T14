@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 
 import ClassificationLegend from '../ClassificationLegend.vue'
@@ -66,5 +66,18 @@ describe('ClassificationLegend', () => {
 
     expect(toggle.attributes('aria-expanded')).toBe('false')
     expect(wrapper.get('ul').attributes('style')).toContain('display: none')
+  })
+
+  it('starts collapsed on a narrow or short viewport', () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+
+    const wrapper = mount(ClassificationLegend)
+    vi.unstubAllGlobals()
+
+    expect(wrapper.get('button').attributes('aria-expanded')).toBe('false')
   })
 })

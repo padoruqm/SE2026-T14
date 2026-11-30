@@ -250,4 +250,57 @@ describe('ViewerPage layout', () => {
 
     expect(wrapper.find('.classification-legend').exists()).toBe(false)
   })
+
+  describe('on a narrow viewport', () => {
+    let notifyViewportChange: (matches: boolean) => void = () => {}
+
+    function narrowViewport() {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query.includes('max-width: 899px'),
+        addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) =>
+          (notifyViewportChange = (matches) => listener({ matches } as MediaQueryListEvent)),
+        removeEventListener: () => {},
+      }))
+    }
+
+    it('keeps the side panel closed until the Panel button opens it', async () => {
+      narrowViewport()
+      const wrapper = await mountReady()
+      const toggle = wrapper.get('.panel-toggle')
+
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+      expect(wrapper.get('#side-panel').attributes('hidden')).toBeDefined()
+      expect(wrapper.findAll('[role="tabpanel"]')).toHaveLength(4)
+
+      await toggle.trigger('click')
+
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+      expect(wrapper.get('#side-panel').attributes('hidden')).toBeUndefined()
+      expect(wrapper.get('#tabpanel-info').attributes('hidden')).toBeUndefined()
+    })
+
+    it('follows the viewport when it crosses the breakpoint', async () => {
+      narrowViewport()
+      const wrapper = await mountReady()
+      const toggle = wrapper.get('.panel-toggle')
+
+      notifyViewportChange(false)
+      await wrapper.vm.$nextTick()
+      expect(toggle.attributes('aria-expanded')).toBe('true')
+
+      notifyViewportChange(true)
+      await wrapper.vm.$nextTick()
+      expect(toggle.attributes('aria-expanded')).toBe('false')
+    })
+    it('starts the classification legend collapsed', async () => {
+      narrowViewport()
+      const wrapper = await mountReady()
+
+      await wrapper.get('.viewer-toolbar select').setValue('classification')
+
+      expect(wrapper.get('.classification-legend .toggle').attributes('aria-expanded')).toBe(
+        'false',
+      )
+    })
+  })
 })
