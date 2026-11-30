@@ -54,4 +54,17 @@ describe('ClassificationLegend', () => {
 
     expect(wrapper.findAll('li').pop()!.text()).toBe('Other classes')
   })
+
+  it('collapses and expands from its heading button', async () => {
+    const wrapper = mount(ClassificationLegend)
+    const toggle = wrapper.get('button')
+
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('ul').attributes('style') ?? '').not.toContain('display: none')
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('ul').attributes('style')).toContain('display: none')
+  })
 })

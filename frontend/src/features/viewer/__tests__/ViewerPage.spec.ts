@@ -174,3 +174,80 @@ describe('ViewerPage color mode', () => {
     expect(viewer.setColorMode).toHaveBeenLastCalledWith('intensity')
   })
 })
+
+describe('ViewerPage layout', () => {
+  async function mountReady() {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(200, pointCloud())))
+    return mountPage()
+  }
+
+  it('names the point cloud by its file and shows the id in muted text', async () => {
+    const wrapper = await mountReady()
+
+    expect(wrapper.get('h1').text()).toBe('survey.las')
+    expect(wrapper.get('.viewer-id').text()).toBe('pc_1')
+  })
+
+  it('puts the controls in a toolbar with a label on every control', async () => {
+    const wrapper = await mountReady()
+    const toolbar = wrapper.get('.viewer-toolbar')
+
+    expect(toolbar.find('input[type="range"]').exists()).toBe(true)
+    expect(toolbar.find('select').exists()).toBe(true)
+    expect(toolbar.text()).toContain('Reset view')
+    expect(wrapper.get('.viewer-stage').find('input').exists()).toBe(false)
+  })
+
+  it('shows each tool in its own tab of the side panel', async () => {
+    const wrapper = await mountReady()
+    const panel = (id: string) => wrapper.get(`#tabpanel-${id}`)
+
+    expect(panel('info').text()).toContain('Metadata')
+    expect(panel('measure').text()).toContain('Measure')
+    expect(panel('crop').text()).toContain('Crop region')
+    expect(panel('crop').text()).toContain('Crop point cloud')
+    expect(panel('download').text()).toContain('Download LAS/LAZ')
+  })
+
+  it('collapses and restores the side panel without losing the tools state', async () => {
+    const wrapper = await mountReady()
+    const toggle = wrapper.get('.panel-toggle')
+    const panel = wrapper.get('#side-panel')
+
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(toggle.attributes('aria-controls')).toBe('side-panel')
+    expect(panel.isVisible()).toBe(true)
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(panel.isVisible()).toBe(false)
+
+    await toggle.trigger('click')
+
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(panel.isVisible()).toBe(true)
+  })
+
+  it('marks a tool that is switched on on its tab', async () => {
+    const wrapper = await mountReady()
+
+    await wrapper.get('#tabpanel-measure button[aria-pressed]').trigger('click')
+
+    expect(wrapper.get('#tab-measure').text()).toContain('(in use)')
+  })
+
+  it('shows the classification legend over the canvas only in that mode', async () => {
+    const wrapper = await mountReady()
+    expect(wrapper.find('.classification-legend').exists()).toBe(false)
+
+    await wrapper.get('.viewer-toolbar select').setValue('classification')
+
+    expect(wrapper.find('.viewer-stage .classification-legend').exists()).toBe(true)
+    expect(wrapper.find('#side-panel .classification-legend').exists()).toBe(false)
+
+    await wrapper.get('.viewer-toolbar select').setValue('intensity')
+
+    expect(wrapper.find('.classification-legend').exists()).toBe(false)
+  })
+})
