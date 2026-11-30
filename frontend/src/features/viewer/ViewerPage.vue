@@ -17,6 +17,7 @@ import ErrorState from '@/shared/ErrorState.vue'
 import LoadingState from '@/shared/LoadingState.vue'
 import { apiBaseUrl } from '@/shared/config'
 
+import ClassificationLegend from './ClassificationLegend.vue'
 import MetadataPanel from './MetadataPanel.vue'
 import ViewerCanvas from './ViewerCanvas.vue'
 import ViewerControls from './ViewerControls.vue'
@@ -153,6 +154,7 @@ const conversionFailed = computed(() => pointCloud.value?.status === 'failed')
         :disabled-color-modes="unavailableColorModes"
         @reset-view="canvas?.resetView()"
       />
+      <ClassificationLegend v-if="colorMode === 'classification'" />
       <ViewerCanvas
         :key="url"
         ref="canvas"

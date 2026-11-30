@@ -71,6 +71,7 @@ const COLOR_ATTRIBUTES: Record<ColorMode, string> = {
   rgb: 'rgba',
   elevation: 'elevation',
   intensity: 'intensity',
+  classification: 'classification',
 }
 
 export interface PotreeViewerHandle {

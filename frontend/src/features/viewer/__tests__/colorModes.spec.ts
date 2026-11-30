@@ -10,6 +10,7 @@ import {
 const position: PointAttributeInfo = { name: 'position', min: [0, 0, 0], max: [10, 10, 10] }
 const intensity: PointAttributeInfo = { name: 'intensity', min: [0], max: [255] }
 const zeroRgb: PointAttributeInfo = { name: 'rgba', min: [0, 0, 0], max: [0, 0, 0] }
+const classification: PointAttributeInfo = { name: 'classification', min: [1], max: [12] }
 const realRgb: PointAttributeInfo = { name: 'rgba', min: [0, 0, 0], max: [65535, 40000, 12000] }
 
 describe('hasUsableRgb', () => {
@@ -33,6 +34,23 @@ describe('hasUsableRgb', () => {
 })
 
 describe('selectDefaultColorMode', () => {
+  it('starts in classification when there is no colour but the classes vary', () => {
+    expect(selectDefaultColorMode([position, intensity, classification, zeroRgb])).toBe(
+      'classification',
+    )
+    expect(selectDefaultColorMode([position, classification])).toBe('classification')
+  })
+
+  it('prefers RGB over classification when there is colour', () => {
+    expect(selectDefaultColorMode([position, classification, realRgb])).toBe('rgb')
+  })
+
+  it('starts in elevation when the classification is constant', () => {
+    const constant = { ...classification, min: [1], max: [1] }
+
+    expect(selectDefaultColorMode([position, constant, zeroRgb])).toBe('elevation')
+  })
+
   it('keeps RGB for a point cloud with colour', () => {
     expect(selectDefaultColorMode([position, intensity, realRgb])).toBe('rgb')
   })
@@ -48,14 +66,14 @@ describe('selectDefaultColorMode', () => {
 
 describe('disabledColorModes', () => {
   it('disables RGB when it holds no colour', () => {
-    expect(disabledColorModes([position, intensity, zeroRgb])).toEqual(['rgb'])
+    expect(disabledColorModes([position, intensity, classification, zeroRgb])).toEqual(['rgb'])
   })
 
-  it('disables intensity when the attribute is missing', () => {
-    expect(disabledColorModes([position, realRgb])).toEqual(['intensity'])
+  it('disables intensity and classification when the attributes are missing', () => {
+    expect(disabledColorModes([position, realRgb])).toEqual(['intensity', 'classification'])
   })
 
   it('disables nothing when everything is there', () => {
-    expect(disabledColorModes([position, intensity, realRgb])).toEqual([])
+    expect(disabledColorModes([position, intensity, classification, realRgb])).toEqual([])
   })
 })
