@@ -60,3 +60,6 @@ frontend/public/potree/
 # Playwright
 test-results/
 playwright-report/
+
+# Benchmark raw results (frontend/bench, docs/benchmarks.md)
+frontend/bench/results/
