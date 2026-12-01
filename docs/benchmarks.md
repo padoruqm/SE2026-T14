@@ -81,3 +81,47 @@ Trung vị của 3 lần chạy:
 | B4 | | | | | | | | |
 
 Nhận xét cho B1: điểm đầu tiên hiện sau khoảng 0,3 s, và LOD ban đầu (0,6 M điểm trong 90 node, khoảng 30 MB buffer) tải xong trong khoảng 1,2 s. FPS giữ ở mức vsync cả khi xoay camera. Các dòng B2–B4 cần chạy trên máy có dữ liệu NSW đầy đủ.
+
+## Memory test: mở và đóng lặp lại
+
+### Cách đo
+
+`frontend/bench/memory.bench.ts` chọn dataset lớn nhất trong `BENCH_DATASETS`. Script mở và đóng viewer `BENCH_CYCLES` lần (mặc định 10) **trong cùng một trang**, chuyển route bằng `history.pushState` như khi người dùng bấm link. Nhờ vậy nếu có rò rỉ, nó sẽ tích luỹ dần chứ không bị một lần tải lại trang xoá đi. Ở mỗi chu kỳ:
+
+1. Mở `/viewer/{id}`, chờ settled, ép GC rồi ghi JS heap, số node đã tải và kích thước point buffer.
+2. Quay về `/upload`, chờ 1 s cho các request và decode đang chạy xong, ép GC rồi ghi lại các số đó.
+
+Test thất bại khi:
+- JS heap lúc đóng ở chu kỳ cuối lớn hơn chu kỳ đầu quá `BENCH_MAX_HEAP_GROWTH_MB` (mặc định 10 MB), hoặc
+- sau khi đóng vẫn còn node hoặc point buffer.
+
+```sh
+cd frontend
+BENCH_BASE_URL=http://127.0.0.1:5180 BENCH_DATASETS=../bench-datasets.json npm run bench -- memory
+```
+
+### Rò rỉ tìm thấy và cách sửa
+
+Lần chạy đầu cho thấy heap lúc đóng tăng **tuyến tính khoảng 5,7 MB mỗi chu kỳ** (30,5 MB lên 82,4 MB sau 10 lần). Mỗi viewer đã đóng còn giữ 30 MB point buffer, tối đa khoảng 90 MB. Mình truy theo heap snapshot (DevTools protocol, đường retainer ngắn nhất từ GC root tới `Potree.Viewer`) và tìm ra năm chỗ giữ viewer cũ lại. Tất cả đều là trạng thái toàn cục của Potree 1.8.2. Đã sửa trong `dispose()` của `frontend/src/features/viewer/potreeViewer.ts`:
+
+| Retainer | Sửa |
+| --- | --- |
+| `forceContextLoss()` phát `webglcontextlost`, và listener của Potree chạy `console.log(event)`. Console giữ event, event giữ canvas, rồi tới InputHandler và Viewer. | Một listener capture trên canvas chặn event này trước listener của Potree. |
+| `DeviceOrientationControls` gắn listener lên `window` (`deviceorientation…`, `orientationchange`) và `initDragAndDrop` gắn lên `<body>` (`dragenter`, `dragover`, `drop`). Không listener nào được gỡ. | `recordGlobalListeners` ghi lại mọi listener được thêm vào `window`, `document` và body trong lúc `new Potree.Viewer()` chạy, rồi gỡ chúng khi dispose. |
+| `Potree.lru` (cache node toàn cục) giữ node đã giải mã của viewer đã đóng cho tới khi viewer khác cần chỗ. | `Potree.lru.disposeDescendants(pointcloud.pcoGeometry.root)` |
+| `Potree._pointcloudTransformVersion`, một `Map` toàn cục dùng point cloud làm key, không bao giờ xoá. | Xoá entry của point cloud |
+| Worker rảnh trong `Potree.workerPool` giữ `onmessage` cuối cùng, mà closure của nó giữ node đã giải mã (xem `docs/workers.md`). | Đặt `onmessage = null` cho worker rảnh. Potree gán handler mới trước mỗi lần dùng nên việc này an toàn. |
+
+### Kết quả
+
+Máy đo như ở phần [Kết quả](#kết-quả). Dataset B1 (4,21 M điểm). Heap ở trang `/upload` trước lần mở đầu tiên là 1,2 MB.
+
+| Chu kỳ | Trước khi sửa: heap khi đóng (MB) | Trước khi sửa: node còn giữ | Sau khi sửa: heap khi mở (MB) | Sau khi sửa: heap khi đóng (MB) | Sau khi sửa: node còn giữ |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 30,5 | 90 | 30,8 | 24,6 | 0 |
+| 2 | 36,4 | 180 | 30,9 | 24,7 | 0 |
+| 3 | 42,4 | 270 | 31,1 | 24,9 | 0 |
+| 5 | 53,9 | 270 | 31,4 | 25,1 | 0 |
+| 10 | 82,4 | 270 | 32,0 | 25,8 | 0 |
+
+Sau khi sửa, heap khi đóng chỉ tăng 1,2 MB qua 10 chu kỳ. Một lần chạy 30 chu kỳ cho thấy nó chững lại ở khoảng 26 MB (chu kỳ 15: 25,9; chu kỳ 30: 26,2). Không còn `Potree.Viewer` nào sống sau khi đóng, và point buffer về 0. Khoảng 24 MB còn lại là chi phí một lần: `potree.js`, three.js và shader đã biên dịch. Chúng được nạp một lần cho cả phiên (`loadPotree()`), không phải rò rỉ.

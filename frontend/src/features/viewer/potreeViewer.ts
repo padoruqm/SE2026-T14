@@ -28,6 +28,14 @@ interface PotreeAttribute {
 interface PotreePointCloud {
   material: PotreeMaterial
   getAttributes(): { attributes: PotreeAttribute[] }
+  /** The octree; its root node owns every node loaded for this cloud. */
+  pcoGeometry?: { root: unknown }
+}
+
+/** Potree's global cache of loaded octree nodes, shared by every viewer on the page. */
+interface PotreeLru {
+  /** Free the decoded points of `node` and its loaded descendants and forget them. */
+  disposeDescendants(node: unknown): void
 }
 
 interface PotreeViewer {
@@ -58,6 +66,11 @@ export interface PotreeGlobal {
   Viewer: new (element: HTMLElement) => PotreeViewer
   Utils: PotreeUtils
   loadPointCloud(url: string, name?: string): Promise<{ pointcloud: unknown }>
+  lru?: PotreeLru
+  /** Decoder workers waiting for work, by script URL. */
+  workerPool?: { workers: Record<string, Worker[]> }
+  /** Global map from each point cloud ever rendered to its last transform. */
+  _pointcloudTransformVersion?: Map<unknown, unknown>
 }
 
 declare global {
@@ -88,6 +101,50 @@ export interface PotreeViewerHandle {
   /** Call `listener` after every frame the viewer updates. Returns an unsubscribe function. */
   onUpdate(listener: () => void): () => void
   dispose(): void
+}
+
+type ListenerArgs = Parameters<EventTarget['addEventListener']>
+
+/**
+ * Run `create` and record the listeners it adds to `window`, `document` and the body,
+ * so they can be removed later with `remove`.
+ */
+export function recordGlobalListeners<T>(create: () => T): { value: T; remove: () => void } {
+  const added: [EventTarget, ListenerArgs][] = []
+  const targets: EventTarget[] = [window, document, document.body]
+  // In browsers the method comes from the prototype, so the patch is an own property
+  // that is simply deleted again; an own method is put back as it was.
+  const saved = targets.map((target) => ({
+    own: Object.hasOwnProperty.call(target, 'addEventListener'),
+    original: target.addEventListener,
+  }))
+  targets.forEach((target, index) => {
+    const { original } = saved[index]!
+    target.addEventListener = function (this: EventTarget, ...args: ListenerArgs) {
+      added.push([target, args])
+      return original.apply(this, args)
+    }
+  })
+  try {
+    return {
+      value: create(),
+      remove() {
+        for (const [target, [type, listener, options]] of added.splice(0)) {
+          target.removeEventListener(type, listener, options)
+        }
+      },
+    }
+  } finally {
+    targets.forEach((target, index) => {
+      const { own, original } = saved[index]!
+      if (own) target.addEventListener = original
+      else delete (target as { addEventListener?: unknown }).addEventListener
+    })
+  }
+}
+
+function stopEvent(event: Event) {
+  event.stopImmediatePropagation()
 }
 
 /** A pointer that moves farther than this between press and release is a drag, not a click. */
@@ -137,7 +194,12 @@ export async function mountPotreeViewer(
   onLoad?: (attributes: PointAttributeInfo[]) => void,
 ): Promise<PotreeViewerHandle> {
   const Potree = potree ?? (await loadPotree())
-  const viewer = new Potree.Viewer(element)
+  // The viewer adds listeners to window (device orientation) and to the body (file
+  // drag and drop) that it never removes and that keep the whole viewer alive after
+  // dispose (#119), so they are recorded here and removed in dispose.
+  const { value: viewer, remove: removeGlobalListeners } = recordGlobalListeners(
+    () => new Potree.Viewer(element),
+  )
   viewer.setEDLEnabled(false)
   viewer.setPointBudget(1_000_000)
 
@@ -240,7 +302,31 @@ export async function mountPotreeViewer(
       // context and remove the canvas and overlays it added to the element.
       viewer.renderer.setAnimationLoop(null)
       viewer.renderer.dispose()
+      // Potree's own `webglcontextlost` listener calls console.log(event). The
+      // console keeps logged objects, and the event leads to the canvas, its input
+      // listeners and so to the whole viewer, which then never gets collected
+      // (#119). The event arrives later, after the canvas has left the page, so the
+      // stopping listener sits on the canvas itself: capturing listeners on the
+      // target run before Potree's.
+      viewer.renderer.domElement.addEventListener('webglcontextlost', stopEvent, {
+        capture: true,
+        once: true,
+      })
       viewer.renderer.forceContextLoss()
+      removeGlobalListeners()
+      // Potree's node cache is global: without this it keeps the decoded points of
+      // a closed viewer until another viewer needs the room. Its map of transforms
+      // is global too and never forgets a point cloud.
+      const root = loaded?.pcoGeometry?.root
+      if (root) Potree.lru?.disposeDescendants(root)
+      Potree._pointcloudTransformVersion?.delete(loaded)
+      // An idle decoder worker keeps its last `onmessage`, which holds the node it
+      // decoded and through it this viewer. Potree sets a new handler before every
+      // use, so clearing it is safe; busy workers are not in the pool.
+      for (const workers of Object.values(Potree.workerPool?.workers ?? {})) {
+        for (const worker of workers) worker.onmessage = null
+      }
+      loaded = null
       element.replaceChildren()
     },
   }

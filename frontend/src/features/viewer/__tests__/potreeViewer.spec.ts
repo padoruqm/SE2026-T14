@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 
 import type { PointAttributeInfo } from '../colorModes'
-import { mountPotreeViewer, type PotreeGlobal } from '../potreeViewer'
+import { mountPotreeViewer, recordGlobalListeners, type PotreeGlobal } from '../potreeViewer'
 
 function fakePotree() {
   const renderer = {
+    domElement: document.createElement('canvas'),
     setAnimationLoop: vi.fn<(callback: null) => void>(),
     dispose: vi.fn<() => void>(),
     forceContextLoss: vi.fn<() => void>(),
@@ -162,5 +163,93 @@ describe('mountPotreeViewer', () => {
     handle.resetView()
 
     expect(viewer.fitToScreen).toHaveBeenCalledOnce()
+  })
+
+  describe('releases what Potree keeps globally on dispose (#119)', () => {
+    async function mountLoaded() {
+      const fake = fakePotree()
+      const root = { name: 'r' }
+      const pointcloud = { ...cloud(), pcoGeometry: { root } }
+      const idleWorker = { onmessage: () => {} }
+      const potree = Object.assign(fake.potree, {
+        lru: { disposeDescendants: vi.fn<(node: unknown) => void>() },
+        _pointcloudTransformVersion: new Map<unknown, unknown>([[pointcloud, {}]]),
+        workerPool: { workers: { 'DecoderWorker.js': [idleWorker as unknown as Worker] } },
+      })
+      const handle = await mountPotreeViewer(document.createElement('div'), '/c.json', potree)
+      fake.loaded(pointcloud)
+      await flushPromises()
+      return { ...fake, potree, handle, root, pointcloud, idleWorker }
+    }
+
+    it('frees the loaded nodes and forgets the point cloud', async () => {
+      const { potree, handle, root, pointcloud } = await mountLoaded()
+
+      handle.dispose()
+
+      expect(potree.lru.disposeDescendants).toHaveBeenCalledExactlyOnceWith(root)
+      expect(potree._pointcloudTransformVersion.has(pointcloud)).toBe(false)
+    })
+
+    it('clears the handler of idle decoder workers', async () => {
+      const { handle, idleWorker } = await mountLoaded()
+
+      handle.dispose()
+
+      expect(idleWorker.onmessage).toBeNull()
+    })
+
+    it("keeps the context-lost event from Potree's listener, which would log it", async () => {
+      const { viewer, handle } = await mountLoaded()
+      const canvas = viewer.renderer.domElement
+      const potreeListener = vi.fn<() => void>()
+      canvas.addEventListener('webglcontextlost', potreeListener)
+
+      handle.dispose()
+      canvas.dispatchEvent(new Event('webglcontextlost'))
+      canvas.dispatchEvent(new Event('webglcontextlost'))
+
+      // Only the first event, the one dispose causes, is stopped.
+      expect(potreeListener).toHaveBeenCalledOnce()
+    })
+  })
+})
+
+describe('recordGlobalListeners', () => {
+  it('removes the window, document and body listeners added while creating', () => {
+    const onResize = vi.fn<() => void>()
+    const onKey = vi.fn<() => void>()
+    const onDrop = vi.fn<() => void>()
+    const { value, remove } = recordGlobalListeners(() => {
+      window.addEventListener('resize', onResize)
+      document.addEventListener('keydown', onKey, { capture: true })
+      document.body.addEventListener('drop', onDrop)
+      return 'created'
+    })
+
+    window.dispatchEvent(new Event('resize'))
+    remove()
+    window.dispatchEvent(new Event('resize'))
+    document.dispatchEvent(new Event('keydown'))
+    document.body.dispatchEvent(new Event('drop'))
+
+    expect(value).toBe('created')
+    expect(onResize).toHaveBeenCalledOnce()
+    expect(onKey).not.toHaveBeenCalled()
+    expect(onDrop).not.toHaveBeenCalled()
+  })
+
+  it('leaves listeners added afterwards alone and restores addEventListener', () => {
+    const { remove } = recordGlobalListeners(() => null)
+    const later = vi.fn<() => void>()
+    window.addEventListener('resize', later)
+
+    remove()
+    window.dispatchEvent(new Event('resize'))
+    window.removeEventListener('resize', later)
+
+    expect(later).toHaveBeenCalledOnce()
+    expect(document.addEventListener).toBe(EventTarget.prototype.addEventListener)
+    expect(Object.hasOwnProperty.call(document, 'addEventListener')).toBe(false)
   })
 })
