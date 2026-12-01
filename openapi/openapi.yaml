@@ -19,6 +19,8 @@ tags:
     description: Point cloud resources, metadata and conversion
   - name: jobs
     description: Long-running processing jobs
+  - name: annotations
+    description: Labelled positions stored per point cloud
 
 paths:
   /api/upload:
@@ -316,6 +318,98 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/pointcloud/{id}/annotations:
+    get:
+      tags: [annotations]
+      operationId: listAnnotations
+      summary: List the annotations of a point cloud, oldest first
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+      responses:
+        "200":
+          description: Annotations in creation order; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Annotation"
+              example:
+                - id: an_3e9b10
+                  x: 334512.125
+                  y: 6252104.875
+                  z: 41.37
+                  title: Power pole
+                  description: Leaning to the north
+                  attributes:
+                    classification: 14
+                    intensity: 812
+                  createdAt: "2026-12-01T09:30:00.000000+00:00"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [annotations]
+      operationId: createAnnotation
+      summary: Add an annotation to a point cloud
+      description: |
+        `x`, `y` and `z` are world coordinates in the point cloud's CRS, the same
+        frame as `metadata.bounds`. They are stored exactly as sent; conversion
+        to WGS84 happens only on export. `attributes` is returned unchanged.
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationCreate"
+            example:
+              x: 334512.125
+              y: 6252104.875
+              z: 41.37
+              title: Power pole
+              description: Leaning to the north
+              attributes:
+                classification: 14
+                intensity: 812
+      responses:
+        "201":
+          description: Annotation stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/pointcloud/{id}/annotations/{annotationId}:
+    delete:
+      tags: [annotations]
+      operationId: deleteAnnotation
+      summary: Delete one annotation
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+        - name: annotationId
+          in: path
+          required: true
+          description: Annotation ID returned when it was created
+          schema:
+            type: string
+          example: an_3e9b10
+      responses:
+        "204":
+          description: Annotation deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/job/{id}:
     get:
       tags: [jobs]
@@ -432,6 +526,48 @@ components:
         crs:
           type: [string, "null"]
           description: Coordinate reference system, for example EPSG:32648
+
+    AnnotationCreate:
+      type: object
+      description: Fields not listed here are rejected with a validation error.
+      required: [x, y, z, title]
+      properties:
+        x:
+          type: number
+          description: World X in the point cloud CRS
+        y:
+          type: number
+          description: World Y in the point cloud CRS
+        z:
+          type: number
+          description: World Z in the point cloud CRS
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: [string, "null"]
+          maxLength: 2000
+        attributes:
+          type: [object, "null"]
+          maxProperties: 32
+          description: |
+            Values supplied by the client, for example classification and
+            intensity at the picked point. Returned unchanged.
+          additionalProperties:
+            type: [string, number, boolean, "null"]
+
+    Annotation:
+      allOf:
+        - $ref: "#/components/schemas/AnnotationCreate"
+        - type: object
+          required: [id, createdAt]
+          properties:
+            id:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
 
     Bounds:
       type: object

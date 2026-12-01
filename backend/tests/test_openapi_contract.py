@@ -161,6 +161,44 @@ class OpenApiContractTest(unittest.TestCase):
             implemented["CropRequest"]["properties"]["outputFormat"]["enum"],
         )
 
+    def test_annotation_routes_match_the_contract(self) -> None:
+        base = "/api/pointcloud/{id}/annotations"
+        implemented_base = "/api/pointcloud/{point_cloud_id}/annotations"
+        expected = {
+            (base, implemented_base, "get", ("200", "404")),
+            (base, implemented_base, "post", ("201", "404", "422")),
+            (
+                f"{base}/{{annotationId}}",
+                f"{implemented_base}/{{annotation_id}}",
+                "delete",
+                ("204", "404"),
+            ),
+        }
+
+        for path, implemented_path, method, statuses in expected:
+            contract = self.spec["paths"][path][method]["responses"]
+            implemented = self.implemented["paths"][implemented_path][method][
+                "responses"
+            ]
+            for status in statuses:
+                self.assertIn(status, contract, (path, method))
+                self.assertIn(status, implemented, (path, method))
+
+    def test_annotation_schemas_have_the_contract_fields(self) -> None:
+        schemas = self.spec["components"]["schemas"]
+        implemented = self.implemented["components"]["schemas"]
+        create = _properties(schemas["AnnotationCreate"])
+
+        self.assertEqual(create, _properties(implemented["AnnotationCreate"]))
+        self.assertEqual(
+            create | _properties(schemas["Annotation"]["allOf"][1]),
+            _properties(implemented["AnnotationResponse"]),
+        )
+        self.assertEqual(
+            set(schemas["AnnotationCreate"]["required"]),
+            set(implemented["AnnotationCreate"]["required"]),
+        )
+
     def test_job_response_has_the_contract_fields(self) -> None:
         contract = self.spec["components"]["schemas"]["Job"]
         implemented = self.implemented["components"]["schemas"]["JobResponse"]

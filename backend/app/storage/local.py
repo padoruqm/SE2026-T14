@@ -171,6 +171,49 @@ class LocalDatasetStorage:
         # unlink removes a symlink itself, never what it points to.
         path.unlink(missing_ok=True)
 
+    # Annotations sit next to the record as `<id>.annotations.json`. The dot in the
+    # stem keeps them out of `list_record_ids`, which only accepts dataset ids.
+
+    def write_annotations(self, dataset_id: str, annotations: list[Any]) -> None:
+        """Store the annotations of a dataset, replacing the earlier list."""
+        if not _DATASET_ID.fullmatch(dataset_id):
+            raise InvalidStorageKeyError("Invalid dataset id")
+
+        self._record_root.mkdir(parents=True, exist_ok=True)
+        destination = self._record_root / f"{dataset_id}.annotations.json"
+        partial = self._record_root / f"{dataset_id}.annotations.json.part"
+        if destination.is_symlink() or partial.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+
+        try:
+            partial.write_text(json.dumps(annotations), encoding="utf-8")
+            partial.replace(destination)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
+
+    def read_annotations(self, dataset_id: str) -> list[Any]:
+        """Return the stored annotations of a dataset; none stored is an empty list.
+
+        A file that exists but is not a JSON list raises ValueError.
+        """
+        if not _DATASET_ID.fullmatch(dataset_id):
+            return []
+        path = self._record_root / f"{dataset_id}.annotations.json"
+        if path.is_symlink() or not path.is_file():
+            return []
+        annotations = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(annotations, list):
+            raise ValueError("Annotation file is not a JSON list")
+        return annotations
+
+    def delete_annotations(self, dataset_id: str) -> None:
+        """Delete the annotations of a dataset; unknown ids are ignored."""
+        if _DATASET_ID.fullmatch(dataset_id):
+            (self._record_root / f"{dataset_id}.annotations.json").unlink(
+                missing_ok=True
+            )
+
     def converted_file(self, dataset_id: str, relative_path: str) -> Path | None:
         """Return a regular file inside the converted result, or None.
 

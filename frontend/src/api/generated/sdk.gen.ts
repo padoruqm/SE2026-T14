@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetJobData, GetJobErrors, GetJobResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses } from './types.gen';
+import type { ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateAnnotationData, CreateAnnotationErrors, CreateAnnotationResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeleteAnnotationData, DeleteAnnotationErrors, DeleteAnnotationResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetJobData, GetJobErrors, GetJobResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, ListAnnotationsData, ListAnnotationsErrors, ListAnnotationsResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -101,6 +101,33 @@ export const cropPointCloud = <ThrowOnError extends boolean = false>(options: Op
         ...options.headers
     }
 });
+
+/**
+ * List the annotations of a point cloud, oldest first
+ */
+export const listAnnotations = <ThrowOnError extends boolean = false>(options: Options<ListAnnotationsData, ThrowOnError>): RequestResult<ListAnnotationsResponses, ListAnnotationsErrors, ThrowOnError> => (options.client ?? client).get<ListAnnotationsResponses, ListAnnotationsErrors, ThrowOnError>({ url: '/api/pointcloud/{id}/annotations', ...options });
+
+/**
+ * Add an annotation to a point cloud
+ *
+ * `x`, `y` and `z` are world coordinates in the point cloud's CRS, the same
+ * frame as `metadata.bounds`. They are stored exactly as sent; conversion
+ * to WGS84 happens only on export. `attributes` is returned unchanged.
+ *
+ */
+export const createAnnotation = <ThrowOnError extends boolean = false>(options: Options<CreateAnnotationData, ThrowOnError>): RequestResult<CreateAnnotationResponses, CreateAnnotationErrors, ThrowOnError> => (options.client ?? client).post<CreateAnnotationResponses, CreateAnnotationErrors, ThrowOnError>({
+    url: '/api/pointcloud/{id}/annotations',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete one annotation
+ */
+export const deleteAnnotation = <ThrowOnError extends boolean = false>(options: Options<DeleteAnnotationData, ThrowOnError>): RequestResult<DeleteAnnotationResponses, DeleteAnnotationErrors, ThrowOnError> => (options.client ?? client).delete<DeleteAnnotationResponses, DeleteAnnotationErrors, ThrowOnError>({ url: '/api/pointcloud/{id}/annotations/{annotationId}', ...options });
 
 /**
  * Get the state of a job

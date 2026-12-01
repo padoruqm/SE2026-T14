@@ -156,7 +156,7 @@ class DatasetService:
         return [dataset for _, _, dataset in entries]
 
     def delete(self, dataset_id: str) -> None:
-        """Remove the upload, the converted files and the record of a dataset.
+        """Remove the upload, the converted files, the annotations and the record.
 
         Raises NotFoundError for an unknown id and ConflictError while a job still
         works on it. Results cropped from it keep their `source_id`; the id then
@@ -169,6 +169,7 @@ class DatasetService:
             raise ConflictError("A job is still running on this point cloud")
         self._storage.discard_converted(dataset_id)
         self._storage.discard_upload(dataset_id)
+        self._storage.delete_annotations(dataset_id)
         self._storage.delete_record(dataset_id)
 
     def download_file(self, dataset_id: str) -> tuple[StoredDataset, Path]:

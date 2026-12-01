@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
+from app.api.annotations import router as annotations_router
 from app.api.datasets import router as datasets_router
 from app.api.jobs import router as jobs_router
 from app.api.viewer import router as viewer_router
@@ -51,6 +52,7 @@ def create_app(
     app.include_router(datasets_router)
     app.include_router(jobs_router)
     app.include_router(viewer_router)
+    app.include_router(annotations_router)
 
     @app.get("/health")
     async def health() -> dict[str, str]:

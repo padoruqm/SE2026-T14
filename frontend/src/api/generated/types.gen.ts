@@ -41,6 +41,39 @@ export type PointCloudMetadata = {
     crs: string | null;
 };
 
+/**
+ * Fields not listed here are rejected with a validation error.
+ */
+export type AnnotationCreate = {
+    /**
+     * World X in the point cloud CRS
+     */
+    x: number;
+    /**
+     * World Y in the point cloud CRS
+     */
+    y: number;
+    /**
+     * World Z in the point cloud CRS
+     */
+    z: number;
+    title: string;
+    description?: string | null;
+    /**
+     * Values supplied by the client, for example classification and
+     * intensity at the picked point. Returned unchanged.
+     *
+     */
+    attributes?: {
+        [key: string]: string | number | boolean | null;
+    } | null;
+};
+
+export type Annotation = AnnotationCreate & {
+    id: string;
+    createdAt: string;
+};
+
 export type Bounds = {
     minX: number;
     minY: number;
@@ -385,6 +418,116 @@ export type CropPointCloudResponses = {
 };
 
 export type CropPointCloudResponse = CropPointCloudResponses[keyof CropPointCloudResponses];
+
+export type ListAnnotationsData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque point cloud ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/pointcloud/{id}/annotations';
+};
+
+export type ListAnnotationsErrors = {
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ListAnnotationsError = ListAnnotationsErrors[keyof ListAnnotationsErrors];
+
+export type ListAnnotationsResponses = {
+    /**
+     * Annotations in creation order; empty when there are none
+     */
+    200: Array<Annotation>;
+};
+
+export type ListAnnotationsResponse = ListAnnotationsResponses[keyof ListAnnotationsResponses];
+
+export type CreateAnnotationData = {
+    body: AnnotationCreate;
+    path: {
+        /**
+         * Opaque point cloud ID
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/api/pointcloud/{id}/annotations';
+};
+
+export type CreateAnnotationErrors = {
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type CreateAnnotationError = CreateAnnotationErrors[keyof CreateAnnotationErrors];
+
+export type CreateAnnotationResponses = {
+    /**
+     * Annotation stored
+     */
+    201: Annotation;
+};
+
+export type CreateAnnotationResponse = CreateAnnotationResponses[keyof CreateAnnotationResponses];
+
+export type DeleteAnnotationData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque point cloud ID
+         */
+        id: string;
+        /**
+         * Annotation ID returned when it was created
+         */
+        annotationId: string;
+    };
+    query?: never;
+    url: '/api/pointcloud/{id}/annotations/{annotationId}';
+};
+
+export type DeleteAnnotationErrors = {
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type DeleteAnnotationError = DeleteAnnotationErrors[keyof DeleteAnnotationErrors];
+
+export type DeleteAnnotationResponses = {
+    /**
+     * Annotation deleted
+     */
+    204: void;
+};
+
+export type DeleteAnnotationResponse = DeleteAnnotationResponses[keyof DeleteAnnotationResponses];
 
 export type GetJobData = {
     body?: never;
