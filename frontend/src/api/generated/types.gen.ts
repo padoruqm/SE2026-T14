@@ -4,6 +4,101 @@ export type ClientOptions = {
     baseUrl: 'http://127.0.0.1:8000' | 'http://127.0.0.1:4010' | (string & {});
 };
 
+export type LoginRequest = {
+    username: string;
+    password: string;
+};
+
+export type Role = 'editor' | 'viewer';
+
+export type User = {
+    id: string;
+    username: string;
+    role: Role;
+    /**
+     * The admin acting as this user, while they do; every change is logged as that admin acting as the user.
+     */
+    impersonator?: {
+        username: string;
+    } | null;
+};
+
+export type Session = {
+    user: User;
+};
+
+export type Limits = {
+    maxUploadBytes: number;
+    /**
+     * Each processing step (PDAL, 3D conversion) stops after this
+     */
+    jobTimeoutSeconds: number;
+    /**
+     * Builds, exports and 3D views running at once; the rest queue
+     */
+    jobWorkers: number;
+};
+
+/**
+ * PasswordChange
+ */
+export type PasswordChange = {
+    /**
+     * Current
+     */
+    current: string;
+    /**
+     * New
+     */
+    new: string;
+};
+
+export type ProjectStatus = 'draft' | 'active' | 'paused';
+
+export type Lock = {
+    /**
+     * Username of the editor holding the lock
+     */
+    heldBy: string;
+    /**
+     * End of the lease (UTC)
+     */
+    expiresAt: string;
+};
+
+export type Project = {
+    /**
+     * Opaque ID such as prj_7a2f90c1
+     */
+    id: string;
+    name: string;
+    /**
+     * Set by the first tile, for example EPSG:28356
+     */
+    crs: string | null;
+    status: ProjectStatus;
+    tileCount: number;
+    siteCount: number;
+    updatedAt: string;
+    /**
+     * Username of the creator
+     */
+    createdBy: string;
+    /**
+     * The live lease, or null when nobody holds the lock
+     */
+    lock: Lock | null;
+};
+
+export type ProjectCreate = {
+    name: string;
+};
+
+export type ProjectUpdate = {
+    name?: string;
+    status?: ProjectStatus;
+};
+
 export type PointCloud = {
     /**
      * Opaque ID; clients must not derive paths from it
@@ -89,7 +184,7 @@ export type JobError = {
     message: string;
 };
 
-export type ErrorCode = 'BAD_REQUEST' | 'VALIDATION_ERROR' | 'FILE_TOO_LARGE' | 'UNSUPPORTED_FILE_TYPE' | 'INVALID_POINT_CLOUD' | 'NOT_FOUND' | 'GONE' | 'METHOD_NOT_ALLOWED' | 'CONFLICT' | 'EMPTY_RESULT' | 'INTERNAL_ERROR';
+export type ErrorCode = 'BAD_REQUEST' | 'VALIDATION_ERROR' | 'FILE_TOO_LARGE' | 'UNSUPPORTED_FILE_TYPE' | 'INVALID_POINT_CLOUD' | 'NOT_FOUND' | 'GONE' | 'METHOD_NOT_ALLOWED' | 'CONFLICT' | 'EMPTY_RESULT' | 'UNAUTHENTICATED' | 'INVALID_CREDENTIALS' | 'TOO_MANY_ATTEMPTS' | 'FORBIDDEN' | 'LOCKED' | 'NOT_LOCK_HOLDER' | 'INTERNAL_ERROR';
 
 export type ErrorResponse = {
     error: {
@@ -103,9 +198,512 @@ export type ErrorResponse = {
 };
 
 /**
+ * Opaque project ID
+ */
+export type ProjectId = string;
+
+/**
  * Opaque point cloud ID
  */
 export type PointCloudId = string;
+
+export type LoginData = {
+    body: LoginRequest;
+    path?: never;
+    query?: never;
+    url: '/api/auth/login';
+};
+
+export type LoginErrors = {
+    /**
+     * Unknown user or wrong password
+     */
+    401: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type LoginError = LoginErrors[keyof LoginErrors];
+
+export type LoginResponses = {
+    /**
+     * Signed in
+     */
+    200: Session;
+};
+
+export type LoginResponse = LoginResponses[keyof LoginResponses];
+
+export type LogoutData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/logout';
+};
+
+export type LogoutErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type LogoutError = LogoutErrors[keyof LogoutErrors];
+
+export type LogoutResponses = {
+    /**
+     * Signed out
+     */
+    204: void;
+};
+
+export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
+
+export type GetCurrentUserData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/me';
+};
+
+export type GetCurrentUserErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type GetCurrentUserError = GetCurrentUserErrors[keyof GetCurrentUserErrors];
+
+export type GetCurrentUserResponses = {
+    /**
+     * The user of the current session
+     */
+    200: Session;
+};
+
+export type GetCurrentUserResponse = GetCurrentUserResponses[keyof GetCurrentUserResponses];
+
+export type ChangePasswordData = {
+    body: PasswordChange;
+    path?: never;
+    query?: never;
+    url: '/api/auth/password';
+};
+
+export type ChangePasswordErrors = {
+    /**
+     * No valid session
+     */
+    401: ErrorResponse;
+    /**
+     * Wrong password
+     */
+    403: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
+
+export type ChangePasswordResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
+export type GetLimitsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/limits';
+};
+
+export type GetLimitsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type GetLimitsError = GetLimitsErrors[keyof GetLimitsErrors];
+
+export type GetLimitsResponses = {
+    /**
+     * Limits
+     */
+    200: Limits;
+};
+
+export type GetLimitsResponse = GetLimitsResponses[keyof GetLimitsResponses];
+
+export type ListProjectsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/projects';
+};
+
+export type ListProjectsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ListProjectsError = ListProjectsErrors[keyof ListProjectsErrors];
+
+export type ListProjectsResponses = {
+    /**
+     * All projects; empty when there are none
+     */
+    200: Array<Project>;
+};
+
+export type ListProjectsResponse = ListProjectsResponses[keyof ListProjectsResponses];
+
+export type CreateProjectData = {
+    body: ProjectCreate;
+    path?: never;
+    query?: never;
+    url: '/api/projects';
+};
+
+export type CreateProjectErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type CreateProjectError = CreateProjectErrors[keyof CreateProjectErrors];
+
+export type CreateProjectResponses = {
+    /**
+     * Project created
+     */
+    201: Project;
+};
+
+export type CreateProjectResponse = CreateProjectResponses[keyof CreateProjectResponses];
+
+export type DeleteProjectData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}';
+};
+
+export type DeleteProjectErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type DeleteProjectError = DeleteProjectErrors[keyof DeleteProjectErrors];
+
+export type DeleteProjectResponses = {
+    /**
+     * Project deleted
+     */
+    204: void;
+};
+
+export type DeleteProjectResponse = DeleteProjectResponses[keyof DeleteProjectResponses];
+
+export type GetProjectData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}';
+};
+
+export type GetProjectErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type GetProjectError = GetProjectErrors[keyof GetProjectErrors];
+
+export type GetProjectResponses = {
+    /**
+     * Project
+     */
+    200: Project;
+};
+
+export type GetProjectResponse = GetProjectResponses[keyof GetProjectResponses];
+
+export type UpdateProjectData = {
+    body: ProjectUpdate;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}';
+};
+
+export type UpdateProjectErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type UpdateProjectError = UpdateProjectErrors[keyof UpdateProjectErrors];
+
+export type UpdateProjectResponses = {
+    /**
+     * The updated project
+     */
+    200: Project;
+};
+
+export type UpdateProjectResponse = UpdateProjectResponses[keyof UpdateProjectResponses];
+
+export type ReleaseProjectLockData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/lock';
+};
+
+export type ReleaseProjectLockErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Either the user is a viewer (`FORBIDDEN`), or the caller does not hold a
+     * live lease (`NOT_LOCK_HOLDER`; `details.heldBy` names the holder when
+     * another editor does).
+     *
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ReleaseProjectLockError = ReleaseProjectLockErrors[keyof ReleaseProjectLockErrors];
+
+export type ReleaseProjectLockResponses = {
+    /**
+     * The caller no longer holds the lock
+     */
+    204: void;
+};
+
+export type ReleaseProjectLockResponse = ReleaseProjectLockResponses[keyof ReleaseProjectLockResponses];
+
+export type AcquireProjectLockData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/lock';
+};
+
+export type AcquireProjectLockErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type AcquireProjectLockError = AcquireProjectLockErrors[keyof AcquireProjectLockErrors];
+
+export type AcquireProjectLockResponses = {
+    /**
+     * The caller holds the lock
+     */
+    200: Lock;
+};
+
+export type AcquireProjectLockResponse = AcquireProjectLockResponses[keyof AcquireProjectLockResponses];
+
+export type HeartbeatProjectLockData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/lock/heartbeat';
+};
+
+export type HeartbeatProjectLockErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Either the user is a viewer (`FORBIDDEN`), or the caller does not hold a
+     * live lease (`NOT_LOCK_HOLDER`; `details.heldBy` names the holder when
+     * another editor does).
+     *
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type HeartbeatProjectLockError = HeartbeatProjectLockErrors[keyof HeartbeatProjectLockErrors];
+
+export type HeartbeatProjectLockResponses = {
+    /**
+     * The lease now ends at `expiresAt`
+     */
+    200: Lock;
+};
+
+export type HeartbeatProjectLockResponse = HeartbeatProjectLockResponses[keyof HeartbeatProjectLockResponses];
 
 export type UploadPointCloudData = {
     body: {
@@ -120,6 +718,14 @@ export type UploadPointCloudData = {
 };
 
 export type UploadPointCloudErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
     /**
      * The file exceeds the upload limit
      */
@@ -158,6 +764,10 @@ export type ListPointCloudsData = {
 
 export type ListPointCloudsErrors = {
     /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
      * Unexpected server error; internal details are never exposed
      */
     500: ErrorResponse;
@@ -187,6 +797,14 @@ export type DeletePointCloudData = {
 };
 
 export type DeletePointCloudErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
     /**
      * The resource does not exist
      */
@@ -225,6 +843,10 @@ export type GetPointCloudData = {
 };
 
 export type GetPointCloudErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
     /**
      * The resource does not exist
      */
@@ -265,6 +887,10 @@ export type DownloadPointCloudData = {
 };
 
 export type DownloadPointCloudErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
     /**
      * The resource does not exist
      */
@@ -310,6 +936,14 @@ export type ConvertPointCloudData = {
 
 export type ConvertPointCloudErrors = {
     /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
      * The resource does not exist
      */
     404: ErrorResponse;
@@ -351,6 +985,14 @@ export type CropPointCloudData = {
 };
 
 export type CropPointCloudErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
     /**
      * The resource does not exist
      */
@@ -399,6 +1041,10 @@ export type GetJobData = {
 };
 
 export type GetJobErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
     /**
      * The resource does not exist
      */

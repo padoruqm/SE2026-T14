@@ -69,6 +69,36 @@ const BY_CODE: Record<ErrorCode, MappedError> = {
     message: 'This point cloud is no longer available.',
     retryable: false,
   },
+  UNAUTHENTICATED: {
+    kind: 'validation',
+    message: 'Sign in to continue.',
+    retryable: false,
+  },
+  INVALID_CREDENTIALS: {
+    kind: 'validation',
+    message: 'The username or password is wrong.',
+    retryable: false,
+  },
+  TOO_MANY_ATTEMPTS: {
+    kind: 'validation',
+    message: 'Too many failed sign-ins. Wait a few minutes and try again.',
+    retryable: true,
+  },
+  FORBIDDEN: {
+    kind: 'validation',
+    message: 'Your role does not allow this action.',
+    retryable: false,
+  },
+  LOCKED: {
+    kind: 'processing',
+    message: 'Another editor has this project open.',
+    retryable: false,
+  },
+  NOT_LOCK_HOLDER: {
+    kind: 'processing',
+    message: 'You no longer hold the lock on this project.',
+    retryable: false,
+  },
   INTERNAL_ERROR: UNEXPECTED,
 }
 
