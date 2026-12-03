@@ -9,6 +9,9 @@ services:
     environment:
       APP_STORAGE_ROOT: /var/lib/point-cloud-explorer
       APP_MAX_UPLOAD_BYTES: ${APP_MAX_UPLOAD_BYTES:-104857600}
+      APP_AUTH_DISABLED: ${APP_AUTH_DISABLED:-0}
+      # Demo accounts only: name:role:password,...
+      APP_USERS: ${APP_USERS:-editor:editor:editor-demo,viewer:viewer:viewer-demo}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
