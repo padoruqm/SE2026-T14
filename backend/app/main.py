@@ -1,26 +1,50 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
+from app.api.auth import router as auth_router
 from app.api.datasets import router as datasets_router
+from app.api.deps import current_user
 from app.api.jobs import router as jobs_router
+from app.api.projects import router as projects_router
 from app.api.viewer import router as viewer_router
+from app.core.clock import Clock, utc_now
 from app.core.config import Settings
 from app.core.errors import register_error_handlers
+from app.db import connect, run_migrations
 from app.jobs.crop import CropJobRunner
 from app.jobs.runner import ConvertJobRunner
 from app.jobs.store import JobStore
 from app.processing import PdalCropProcessor, PotreeConverterProcessor, Processor
+from app.services.auth import ensure_dev_user, seed_users
 from app.storage.local import LocalDatasetStorage
+
+
+def _prepare_database(app: FastAPI) -> None:
+    settings: Settings = app.state.settings
+    connection = connect(app.state.db_path)
+    try:
+        run_migrations(connection)
+        now = app.state.clock()
+        if settings.auth_disabled:
+            ensure_dev_user(connection, now)
+        seed_users(connection, settings.users, now)
+    finally:
+        connection.close()
 
 
 def create_app(
     settings: Settings | None = None,
     processor: Processor | None = None,
     crop_processor: Processor | None = None,
+    clock: Clock | None = None,
 ) -> FastAPI:
     resolved_settings = settings or Settings.from_environment()
     app = FastAPI(title="Point Cloud Explorer API", version="0.1.0")
+    app.state.settings = resolved_settings
+    app.state.clock = clock or utc_now
+    app.state.db_path = resolved_settings.database_path
+    _prepare_database(app)
     app.state.storage = LocalDatasetStorage(
         root=resolved_settings.storage_root,
         max_upload_bytes=resolved_settings.max_upload_bytes,
@@ -48,9 +72,13 @@ def create_app(
         workers=resolved_settings.job_workers,
     )
     register_error_handlers(app)
-    app.include_router(datasets_router)
-    app.include_router(jobs_router)
-    app.include_router(viewer_router)
+    # Every router but auth requires a session; write routes add `require_editor`.
+    protected = [Depends(current_user)]
+    app.include_router(auth_router)
+    app.include_router(projects_router, dependencies=protected)
+    app.include_router(datasets_router, dependencies=protected)
+    app.include_router(jobs_router, dependencies=protected)
+    app.include_router(viewer_router, dependencies=protected)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -59,4 +87,11 @@ def create_app(
     return app
 
 
-app = create_app()
+def __getattr__(name: str) -> FastAPI:
+    # `uvicorn app.main:app` builds the app on first access, so importing this
+    # module (tests do) does not create a database file.
+    if name == "app":
+        global app
+        app = create_app()
+        return app
+    raise AttributeError(name)

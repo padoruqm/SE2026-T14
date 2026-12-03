@@ -4,10 +4,11 @@ from collections.abc import AsyncIterator
 from dataclasses import asdict
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
+from app.api.deps import require_editor
 from app.core.errors import ErrorResponse, UnsupportedFileTypeError
 from app.services.datasets import DatasetService, StoredDataset
 from app.services.las_metadata import LasMetadata
@@ -91,6 +92,7 @@ _UPLOAD_ERRORS: dict[int | str, dict[str, Any]] = {
     response_model=PointCloudResponse,
     status_code=status.HTTP_201_CREATED,
     responses=_UPLOAD_ERRORS,
+    dependencies=[Depends(require_editor)],
 )
 async def upload_point_cloud(
     request: Request,
@@ -163,6 +165,7 @@ _DELETE_ERRORS: dict[int | str, dict[str, Any]] = {
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     responses=_DELETE_ERRORS,
+    dependencies=[Depends(require_editor)],
 )
 async def delete_point_cloud(point_cloud_id: str, request: Request) -> Response:
     _service(request).delete(point_cloud_id)

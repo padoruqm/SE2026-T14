@@ -33,6 +33,7 @@ def build_las(
     max_xyz: tuple[float, float, float] = (2.0, 2.0, 1.0),
     vlrs: tuple[Vlr, ...] = (),
     payload: bytes = b"",
+    creation_year: int = 0,
 ) -> bytes:
     """Build a LAS file with a valid public header block, VLRs and raw payload."""
     header_size = HEADER_SIZE_1_4 if minor_version >= 4 else HEADER_SIZE_1_2
@@ -40,6 +41,7 @@ def build_las(
     header[0:4] = b"LASF"
     header[24] = 1
     header[25] = minor_version
+    struct.pack_into("<H", header, 92, creation_year)
     struct.pack_into("<H", header, 94, header_size)
 
     vlr_bytes = b""
