@@ -26,7 +26,7 @@ export default defineConfig({
   ],
   webServer: {
     command: `npm run dev -- --host 127.0.0.1 --port ${PORT} --strictPort`,
-    url: `http://127.0.0.1:${PORT}/upload`,
+    url: `http://127.0.0.1:${PORT}/login`,
     reuseExistingServer: !process.env.CI,
     // An empty base URL keeps API calls same-origin, where the tests intercept them.
     env: { VITE_API_BASE_URL: '' },
