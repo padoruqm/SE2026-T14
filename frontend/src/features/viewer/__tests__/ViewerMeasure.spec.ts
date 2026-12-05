@@ -26,6 +26,10 @@ function fakeHandle() {
     setPointSize: vi.fn<(size: number) => void>(),
     setColorMode: vi.fn<(mode: string) => void>(),
     resetView: vi.fn<() => void>(),
+    setBackground: vi.fn<(background: string) => void>(),
+    setClassVisibility: vi.fn<(visibility: unknown) => void>(),
+    applySettings: vi.fn<(settings: unknown) => void>(),
+    getCamera: vi.fn<() => null>(() => null),
     dispose: vi.fn<() => void>(),
     enableMeasure: vi.fn<(callback: (point: Vec3) => void) => () => void>((callback) => {
       onPick = callback
