@@ -11,6 +11,7 @@ export type IconName =
   | 'plus'
   | 'alert'
   | 'eye'
+  | 'eye-off'
   | 'close'
 
 defineProps<{ name: IconName; size?: number }>()
@@ -27,6 +28,8 @@ const PATHS: Record<IconName, string> = {
   plus: 'M12 5v14M5 12h14',
   alert: 'M12 4 2.5 20h19L12 4ZM12 10v4.5M12 17.5v.01',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z',
+  'eye-off':
+    'M2 12s4-7 10-7c2 0 3.8.8 5.3 1.9M22 12s-4 7-10 7c-2 0-3.8-.8-5.3-1.9M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18',
   close: 'M6 6l12 12M18 6 6 18',
 }
 </script>

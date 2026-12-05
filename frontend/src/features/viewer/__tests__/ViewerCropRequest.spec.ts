@@ -78,6 +78,10 @@ async function mountPage(fetchImpl: (input: RequestInfo | URL) => Promise<Respon
     setPointSize: vi.fn<(size: number) => void>(),
     setColorMode: vi.fn<(mode: string) => void>(),
     resetView: vi.fn<() => void>(),
+    setBackground: vi.fn<(background: string) => void>(),
+    setClassVisibility: vi.fn<(visibility: unknown) => void>(),
+    applySettings: vi.fn<(settings: unknown) => void>(),
+    getCamera: vi.fn<() => null>(() => null),
     dispose: vi.fn<() => void>(),
     enableMeasure: vi.fn<(callback: (point: Vec3) => void) => () => void>((callback) => {
       onPick = callback
@@ -255,6 +259,7 @@ describe('opening the crop result', () => {
       expect.stringContaining('/api/pointcloud/pc_crop/viewer/metadata.json'),
       undefined,
       expect.any(Function),
+      expect.objectContaining({ settings: expect.any(Object) }),
     )
     expect(page.wrapper.text()).toContain('survey-crop.laz')
     expect(page.wrapper.find('.measure-panel .measure-results').exists()).toBe(false)

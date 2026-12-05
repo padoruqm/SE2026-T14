@@ -14,6 +14,8 @@ function handle() {
     resetView: vi.fn<() => void>(),
     setPointSize: vi.fn<(size: number) => void>(),
     setColorMode: vi.fn<(mode: 'rgb' | 'elevation' | 'intensity') => void>(),
+    setBackground: vi.fn<(background: string) => void>(),
+    setClassVisibility: vi.fn<(visibility: unknown) => void>(),
   }
 }
 

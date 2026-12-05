@@ -38,6 +38,10 @@ function fakePotree(hit: Hit = { location: { x: 500001.25, y: 2000002.5, z: 100.
     setPointBudget: vi.fn<(budget: number) => void>(),
     setEDLEnabled: vi.fn<(enabled: boolean) => void>(),
     fitToScreen: vi.fn<() => void>(),
+    orbitControls: {},
+    fpControls: {},
+    setControls: vi.fn<(controls: unknown) => void>(),
+    setMoveSpeed: vi.fn<(speed: number) => void>(),
   }
   const pick = vi.fn<
     (

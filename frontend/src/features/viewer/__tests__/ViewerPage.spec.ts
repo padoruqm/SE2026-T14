@@ -38,7 +38,11 @@ function handle(): PotreeViewerHandle {
     enableMeasure: vi.fn<PotreeViewerHandle['enableMeasure']>(() => () => {}),
     project: vi.fn<PotreeViewerHandle['project']>(() => ({ x: 0, y: 0, visible: false })),
     onUpdate: vi.fn<PotreeViewerHandle['onUpdate']>(() => () => {}),
-  } as PotreeViewerHandle
+    applySettings: vi.fn<PotreeViewerHandle['applySettings']>(),
+    setBackground: vi.fn<PotreeViewerHandle['setBackground']>(),
+    setClassVisibility: vi.fn<PotreeViewerHandle['setClassVisibility']>(),
+    getCamera: vi.fn<PotreeViewerHandle['getCamera']>(() => null),
+  } as unknown as PotreeViewerHandle
 }
 
 async function mountPage() {
