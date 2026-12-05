@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetJobData, GetJobErrors, GetJobResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses } from './types.gen';
+import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,6 +19,214 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 /**
+ * Sign in and start a session
+ *
+ * Sets the `pce_session` cookie (httpOnly, SameSite=Lax, path `/`, valid
+ * for 12 hours). An unknown user and a wrong password give the same answer.
+ *
+ */
+export const login = <ThrowOnError extends boolean = false>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, LoginErrors, ThrowOnError> => (options.client ?? client).post<LoginResponses, LoginErrors, ThrowOnError>({
+    url: '/api/auth/login',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * End the session and clear the cookie
+ */
+export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, LogoutErrors, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, LogoutErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/auth/logout',
+    ...options
+});
+
+/**
+ * The signed-in user
+ */
+export const getCurrentUser = <ThrowOnError extends boolean = false>(options?: Options<GetCurrentUserData, ThrowOnError>): RequestResult<GetCurrentUserResponses, GetCurrentUserErrors, ThrowOnError> => (options?.client ?? client).get<GetCurrentUserResponses, GetCurrentUserErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/auth/me',
+    ...options
+});
+
+/**
+ * Change Password
+ *
+ * The signed-in person changes their own password (not while acting as someone).
+ */
+export const changePassword = <ThrowOnError extends boolean = false>(options: Options<ChangePasswordData, ThrowOnError>): RequestResult<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError> => (options.client ?? client).post<ChangePasswordResponses, ChangePasswordErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/auth/password',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Server limits the UI needs
+ */
+export const getLimits = <ThrowOnError extends boolean = false>(options?: Options<GetLimitsData, ThrowOnError>): RequestResult<GetLimitsResponses, GetLimitsErrors, ThrowOnError> => (options?.client ?? client).get<GetLimitsResponses, GetLimitsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/limits',
+    ...options
+});
+
+/**
+ * List projects, most recently updated first
+ *
+ * Open to viewers. `lock` is null when nobody holds a live lease.
+ * `tileCount` and `siteCount` count the project's tiles and sites.
+ *
+ */
+export const listProjects = <ThrowOnError extends boolean = false>(options?: Options<ListProjectsData, ThrowOnError>): RequestResult<ListProjectsResponses, ListProjectsErrors, ThrowOnError> => (options?.client ?? client).get<ListProjectsResponses, ListProjectsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects',
+    ...options
+});
+
+/**
+ * Create a project (editor)
+ *
+ * The new project is a `draft` without a CRS and nobody holds its lock.
+ */
+export const createProject = <ThrowOnError extends boolean = false>(options: Options<CreateProjectData, ThrowOnError>): RequestResult<CreateProjectResponses, CreateProjectErrors, ThrowOnError> => (options.client ?? client).post<CreateProjectResponses, CreateProjectErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a project with its tiles, sites and annotations (editor holding the lock)
+ *
+ * Exports stay unless they are deleted separately.
+ */
+export const deleteProject = <ThrowOnError extends boolean = false>(options: Options<DeleteProjectData, ThrowOnError>): RequestResult<DeleteProjectResponses, DeleteProjectErrors, ThrowOnError> => (options.client ?? client).delete<DeleteProjectResponses, DeleteProjectErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}',
+    ...options
+});
+
+/**
+ * Get a project
+ */
+export const getProject = <ThrowOnError extends boolean = false>(options: Options<GetProjectData, ThrowOnError>): RequestResult<GetProjectResponses, GetProjectErrors, ThrowOnError> => (options.client ?? client).get<GetProjectResponses, GetProjectErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}',
+    ...options
+});
+
+/**
+ * Rename a project or change its status (editor holding the lock)
+ */
+export const updateProject = <ThrowOnError extends boolean = false>(options: Options<UpdateProjectData, ThrowOnError>): RequestResult<UpdateProjectResponses, UpdateProjectErrors, ThrowOnError> => (options.client ?? client).patch<UpdateProjectResponses, UpdateProjectErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Release the editing lock (editor)
+ *
+ * Releasing when nobody holds the lock is fine (204). A live lease of
+ * another editor answers 403 `NOT_LOCK_HOLDER`.
+ *
+ */
+export const releaseProjectLock = <ThrowOnError extends boolean = false>(options: Options<ReleaseProjectLockData, ThrowOnError>): RequestResult<ReleaseProjectLockResponses, ReleaseProjectLockErrors, ThrowOnError> => (options.client ?? client).delete<ReleaseProjectLockResponses, ReleaseProjectLockErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/lock',
+    ...options
+});
+
+/**
+ * Take the editing lock of a project (editor)
+ *
+ * The lock is a lease of 600 seconds (`APP_LOCK_TTL_SECONDS`). Taking it
+ * again as the holder renews it; a lease that ran out can be taken by
+ * anyone. A live lease of another editor answers 409 `LOCKED` with
+ * `details.heldBy`. There is no force-unlock.
+ *
+ */
+export const acquireProjectLock = <ThrowOnError extends boolean = false>(options: Options<AcquireProjectLockData, ThrowOnError>): RequestResult<AcquireProjectLockResponses, AcquireProjectLockErrors, ThrowOnError> => (options.client ?? client).post<AcquireProjectLockResponses, AcquireProjectLockErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/lock',
+    ...options
+});
+
+/**
+ * Extend the lease; send it every 60 seconds (editor)
+ *
+ * Only a live lease held by the caller is extended. After the lease ran
+ * out the answer is 403 `NOT_LOCK_HOLDER` and the lock must be taken again.
+ *
+ */
+export const heartbeatProjectLock = <ThrowOnError extends boolean = false>(options: Options<HeartbeatProjectLockData, ThrowOnError>): RequestResult<HeartbeatProjectLockResponses, HeartbeatProjectLockErrors, ThrowOnError> => (options.client ?? client).post<HeartbeatProjectLockResponses, HeartbeatProjectLockErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/lock/heartbeat',
+    ...options
+});
+
+/**
  * Upload a LAS/LAZ point cloud
  *
  * The file is streamed to storage under a server-generated name. The LAS
@@ -30,6 +238,11 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  */
 export const uploadPointCloud = <ThrowOnError extends boolean = false>(options: Options<UploadPointCloudData, ThrowOnError>): RequestResult<UploadPointCloudResponses, UploadPointCloudErrors, ThrowOnError> => (options.client ?? client).post<UploadPointCloudResponses, UploadPointCloudErrors, ThrowOnError>({
     ...formDataBodySerializer,
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
     url: '/api/upload',
     ...options,
     headers: {
@@ -47,7 +260,15 @@ export const uploadPointCloud = <ThrowOnError extends boolean = false>(options: 
  * times were recorded come last.
  *
  */
-export const listPointClouds = <ThrowOnError extends boolean = false>(options?: Options<ListPointCloudsData, ThrowOnError>): RequestResult<ListPointCloudsResponses, ListPointCloudsErrors, ThrowOnError> => (options?.client ?? client).get<ListPointCloudsResponses, ListPointCloudsErrors, ThrowOnError>({ url: '/api/pointcloud', ...options });
+export const listPointClouds = <ThrowOnError extends boolean = false>(options?: Options<ListPointCloudsData, ThrowOnError>): RequestResult<ListPointCloudsResponses, ListPointCloudsErrors, ThrowOnError> => (options?.client ?? client).get<ListPointCloudsResponses, ListPointCloudsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/pointcloud',
+    ...options
+});
 
 /**
  * Delete a point cloud with its files and metadata
@@ -57,12 +278,28 @@ export const listPointClouds = <ThrowOnError extends boolean = false>(options?: 
  * stays as it was, but it no longer resolves.
  *
  */
-export const deletePointCloud = <ThrowOnError extends boolean = false>(options: Options<DeletePointCloudData, ThrowOnError>): RequestResult<DeletePointCloudResponses, DeletePointCloudErrors, ThrowOnError> => (options.client ?? client).delete<DeletePointCloudResponses, DeletePointCloudErrors, ThrowOnError>({ url: '/api/pointcloud/{id}', ...options });
+export const deletePointCloud = <ThrowOnError extends boolean = false>(options: Options<DeletePointCloudData, ThrowOnError>): RequestResult<DeletePointCloudResponses, DeletePointCloudErrors, ThrowOnError> => (options.client ?? client).delete<DeletePointCloudResponses, DeletePointCloudErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/pointcloud/{id}',
+    ...options
+});
 
 /**
  * Get a point cloud with its metadata and viewer URL
  */
-export const getPointCloud = <ThrowOnError extends boolean = false>(options: Options<GetPointCloudData, ThrowOnError>): RequestResult<GetPointCloudResponses, GetPointCloudErrors, ThrowOnError> => (options.client ?? client).get<GetPointCloudResponses, GetPointCloudErrors, ThrowOnError>({ url: '/api/pointcloud/{id}', ...options });
+export const getPointCloud = <ThrowOnError extends boolean = false>(options: Options<GetPointCloudData, ThrowOnError>): RequestResult<GetPointCloudResponses, GetPointCloudErrors, ThrowOnError> => (options.client ?? client).get<GetPointCloudResponses, GetPointCloudErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/pointcloud/{id}',
+    ...options
+});
 
 /**
  * Download a ready point cloud as LAS/LAZ
@@ -71,12 +308,25 @@ export const getPointCloud = <ThrowOnError extends boolean = false>(options: Opt
  * Downloads are available only when the point cloud status is `ready`.
  *
  */
-export const downloadPointCloud = <ThrowOnError extends boolean = false>(options: Options<DownloadPointCloudData, ThrowOnError>): RequestResult<DownloadPointCloudResponses, DownloadPointCloudErrors, ThrowOnError> => (options.client ?? client).get<DownloadPointCloudResponses, DownloadPointCloudErrors, ThrowOnError>({ url: '/api/pointcloud/{id}/download', ...options });
+export const downloadPointCloud = <ThrowOnError extends boolean = false>(options: Options<DownloadPointCloudData, ThrowOnError>): RequestResult<DownloadPointCloudResponses, DownloadPointCloudErrors, ThrowOnError> => (options.client ?? client).get<DownloadPointCloudResponses, DownloadPointCloudErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/pointcloud/{id}/download',
+    ...options
+});
 
 /**
  * Start the viewer conversion job for a point cloud
  */
 export const convertPointCloud = <ThrowOnError extends boolean = false>(options: Options<ConvertPointCloudData, ThrowOnError>): RequestResult<ConvertPointCloudResponses, ConvertPointCloudErrors, ThrowOnError> => (options.client ?? client).post<ConvertPointCloudResponses, ConvertPointCloudErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
     url: '/api/pointcloud/{id}/convert',
     ...options,
     headers: {
@@ -94,6 +344,11 @@ export const convertPointCloud = <ThrowOnError extends boolean = false>(options:
  *
  */
 export const cropPointCloud = <ThrowOnError extends boolean = false>(options: Options<CropPointCloudData, ThrowOnError>): RequestResult<CropPointCloudResponses, CropPointCloudErrors, ThrowOnError> => (options.client ?? client).post<CropPointCloudResponses, CropPointCloudErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
     url: '/api/pointcloud/{id}/crop',
     ...options,
     headers: {
@@ -105,4 +360,12 @@ export const cropPointCloud = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Get the state of a job
  */
-export const getJob = <ThrowOnError extends boolean = false>(options: Options<GetJobData, ThrowOnError>): RequestResult<GetJobResponses, GetJobErrors, ThrowOnError> => (options.client ?? client).get<GetJobResponses, GetJobErrors, ThrowOnError>({ url: '/api/job/{id}', ...options });
+export const getJob = <ThrowOnError extends boolean = false>(options: Options<GetJobData, ThrowOnError>): RequestResult<GetJobResponses, GetJobErrors, ThrowOnError> => (options.client ?? client).get<GetJobResponses, GetJobErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/job/{id}',
+    ...options
+});

@@ -31,9 +31,7 @@ class AppError(Exception):
     code = "INTERNAL_ERROR"
     message = "An unexpected error occurred"
 
-    def __init__(
-        self, message: str | None = None, details: dict[str, Any] | None = None
-    ) -> None:
+    def __init__(self, message: str | None = None, details: dict[str, Any] | None = None) -> None:
         super().__init__(message or self.message)
         self.message = message or self.message
         self.details = details or {}
@@ -87,6 +85,45 @@ class ConflictError(AppError):
     message = "The request conflicts with the current state of the resource"
 
 
+class UnauthenticatedError(AppError):
+    status_code = 401
+    code = "UNAUTHENTICATED"
+    message = "Sign in to use this resource"
+
+
+class TooManyAttemptsError(AppError):
+    status_code = 429
+    code = "TOO_MANY_ATTEMPTS"
+    message = "Too many failed sign-ins: wait a few minutes and try again"
+
+
+class InvalidCredentialsError(AppError):
+    status_code = 401
+    code = "INVALID_CREDENTIALS"
+    message = "The username or password is wrong"
+
+
+class ForbiddenError(AppError):
+    status_code = 403
+    code = "FORBIDDEN"
+    message = "Your role does not allow this action"
+
+
+class LockedError(AppError):
+    """The project is not locked by the caller. `details.heldBy` is the editor
+    who holds it, or null when nobody does."""
+
+    status_code = 409
+    code = "LOCKED"
+    message = "The project is locked by another editor"
+
+
+class NotLockHolderError(AppError):
+    status_code = 403
+    code = "NOT_LOCK_HOLDER"
+    message = "You do not hold the lock on this project"
+
+
 _HTTP_STATUS_CODES = {
     400: "BAD_REQUEST",
     404: "NOT_FOUND",
@@ -136,9 +173,7 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-        return error_response(
-            request, exc.status_code, exc.code, exc.message, exc.details
-        )
+        return error_response(request, exc.status_code, exc.code, exc.message, exc.details)
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
@@ -157,9 +192,7 @@ def register_error_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(StarletteHTTPException)
-    async def handle_http_error(
-        request: Request, exc: StarletteHTTPException
-    ) -> JSONResponse:
+    async def handle_http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = _HTTP_STATUS_CODES.get(exc.status_code, "HTTP_ERROR")
         message = exc.detail if isinstance(exc.detail, str) else "Request failed"
         return error_response(request, exc.status_code, code, message)
@@ -167,9 +200,5 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
         request_id = get_request_id(request)
-        logger.error(
-            "Unhandled error request_id=%s", request_id, exc_info=exc
-        )
-        return error_response(
-            request, 500, AppError.code, AppError.message
-        )
+        logger.error("Unhandled error request_id=%s", request_id, exc_info=exc)
+        return error_response(request, 500, AppError.code, AppError.message)

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Request, status
+from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, ConfigDict
 
+from app.api.deps import require_editor
 from app.core.errors import ErrorResponse, NotFoundError
 from app.jobs.store import Job, JobState
 
@@ -84,6 +85,7 @@ _JOB_ERRORS: dict[int | str, dict[str, Any]] = {
     response_model=JobResponse,
     status_code=status.HTTP_202_ACCEPTED,
     responses=_CONVERT_ERRORS,
+    dependencies=[Depends(require_editor)],
 )
 async def convert_point_cloud(
     point_cloud_id: str,
@@ -99,6 +101,7 @@ async def convert_point_cloud(
     response_model=JobResponse,
     status_code=status.HTTP_202_ACCEPTED,
     responses=_CROP_ERRORS,
+    dependencies=[Depends(require_editor)],
 )
 async def crop_point_cloud(
     point_cloud_id: str, body: CropRequest, request: Request

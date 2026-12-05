@@ -29,6 +29,16 @@ Backend chạy ở `linux/amd64` vì PotreeConverter chỉ có bản x86-64; tr�
 
 Mở frontend tại `http://localhost:5173`; health endpoint backend là `http://localhost:8000/health`. Frontend chuyển tiếp `/api/` tới backend, nên không cần đặt URL backend trong trình duyệt. Upload được lưu trong named volume `point-cloud-data`; dừng dịch vụ bằng `docker compose down`. Các cổng và giới hạn upload có thể đổi qua biến môi trường `FRONTEND_PORT`, `BACKEND_PORT` và `APP_MAX_UPLOAD_BYTES`; không cần tạo hoặc commit `.env`.
 
+### Đăng nhập, vai trò và khoá dự án
+
+- Mọi route `/api/*` trừ `POST /api/auth/login` (và `/health`) cần phiên đăng nhập: cookie `pce_session` (httpOnly, SameSite=Lax). Không có phiên thì trả 401 `UNAUTHENTICATED`.
+- Hai vai trò: `editor` tạo, sửa, xoá; `viewer` chỉ đọc, gọi route ghi bị 403 `FORBIDDEN`.
+- Tài khoản tạo khi khởi động từ `APP_USERS` (`tên:vai trò:mật khẩu,...`); compose mặc định có `editor` / `editor-demo` và `viewer` / `viewer-demo`, chỉ dùng trong mạng nội bộ. Người dùng đổi mật khẩu của mình bằng `POST /api/auth/password`.
+- Mỗi tài khoản một phiên: đăng nhập ở trình duyệt khác thì phiên cũ kết thúc. Sai mật khẩu 5 lần trong 5 phút thì bị chặn 5 phút (429 `TOO_MANY_ATTEMPTS`).
+- Dự án: `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/{id}`. Muốn sửa một dự án, editor lấy khoá `POST /api/projects/{id}/lock`, giữ bằng `POST .../lock/heartbeat`, trả bằng `DELETE .../lock`. Khoá hết hạn sau `APP_LOCK_TTL_SECONDS` (mặc định 600 s) không có heartbeat. Người không giữ khoá gọi route ghi nhận 409 `LOCKED`, `details.heldBy` là người đang giữ.
+- Dữ liệu nằm trong SQLite `<APP_STORAGE_ROOT>/app.db` (đổi bằng `APP_DB_PATH`). Migration đánh số trong `backend/app/db/migrations/` tự chạy khi khởi động; không sửa file migration đã merge, thay đổi mới là một file số tiếp theo.
+- `APP_AUTH_DISABLED=1`: mọi request là editor `dev` (chỉ để phát triển và test). `scripts/smoke-test.sh` đăng nhập bằng `SMOKE_USER` / `SMOKE_PASSWORD` (mặc định tài khoản editor demo).
+
 Backend image có binary Linux chính thức PotreeConverter 2.1.1, được pin bằng SHA-256 và gọi qua processing adapter. Image cũng cài PDAL 2.10.2 từ conda-forge để processor crop xử lý LAS/LAZ và xuất LAS/LAZ; phiên bản được pin trong `backend/Dockerfile`, nơi build chạy integration test crop fixture với cả hai định dạng. Test chuyển đổi Potree LAS dùng fixture nhỏ tự sinh; hỗ trợ LAZ của PotreeConverter vẫn chờ spike #14.
 
 Compose build backend image có PotreeConverter 2.1.1 và PDAL 2.10.2. API convert gọi PotreeConverter qua job nền. Spike #14 đã xác nhận riêng converter trên Linux đọc được LAZ: container dùng Dockerfile converter đã chuyển đổi fixture `simple.laz` (1.065 điểm, SHA-256 `87ac5d2e8edb6cd3c63f1dd1b982d76b1b3c23ca634658ac6c658e1a70e73e71`) và tạo `metadata.json`. Adapter nhận cả LAS và LAZ (#32): upload LAZ convert được, đã chạy với binary thật trong image. PotreeConverter không nén output thành LAZ. Crop dùng PDAL qua API `POST /api/pointcloud/{id}/crop` (xem phần Crop API bên dưới).

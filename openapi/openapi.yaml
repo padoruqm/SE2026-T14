@@ -3,16 +3,25 @@ info:
   title: Point Cloud Explorer API
   version: 0.1.0
   description: |
-    Contract for the upload, metadata and job endpoints of the MVP.
+    Contract for the upload, metadata, job, account and project endpoints.
     This file is the source of truth: the mock server and the generated
     frontend client are both produced from it.
+
+    Every route except `GET /health` and `POST /api/auth/login` needs the
+    `pce_session` cookie (401 `UNAUTHENTICATED` without it). Routes that change
+    data need the `editor` role (403 `FORBIDDEN` for a viewer).
 servers:
   - url: http://127.0.0.1:8000
     description: Local backend
   - url: http://127.0.0.1:4010
     description: Local mock server (`npm run mock`)
-security: []
+security:
+  - cookieAuth: []
 tags:
+  - name: auth
+    description: Sign in, sign out and server limits
+  - name: projects
+    description: Projects and the editing lock
   - name: upload
     description: Receive LAS/LAZ files
   - name: pointcloud
@@ -21,6 +30,367 @@ tags:
     description: Long-running processing jobs
 
 paths:
+  /api/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in and start a session
+      description: |
+        Sets the `pce_session` cookie (httpOnly, SameSite=Lax, path `/`, valid
+        for 12 hours). An unknown user and a wrong password give the same answer.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              username: alice
+              password: secret
+      responses:
+        "200":
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: The `pce_session` session cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+              example:
+                user:
+                  id: usr_5e0c1f
+                  username: alice
+                  role: editor
+        "401":
+          description: Unknown user or wrong password
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: INVALID_CREDENTIALS
+                  message: The username or password is wrong
+                  requestId: req_4c1d9e
+                  details: {}
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the session and clear the cookie
+      responses:
+        "204":
+          description: Signed out
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/auth/me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: The signed-in user
+      responses:
+        "200":
+          description: The user of the current session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+              example:
+                user:
+                  id: usr_5e0c1f
+                  username: alice
+                  role: editor
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/auth/password:
+    post:
+      summary: Change Password
+      description: The signed-in person changes their own password (not while acting as someone).
+      operationId: changePassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: No valid session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Wrong password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+
+  /api/limits:
+    get:
+      tags: [auth]
+      operationId: getLimits
+      summary: Server limits the UI needs
+      responses:
+        "200":
+          description: Limits
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Limits"
+              example:
+                maxUploadBytes: 104857600
+                jobTimeoutSeconds: 600
+                jobWorkers: 1
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: List projects, most recently updated first
+      description: |
+        Open to viewers. `lock` is null when nobody holds a live lease.
+        `tileCount` and `siteCount` count the project's tiles and sites.
+      responses:
+        "200":
+          description: All projects; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Project"
+              example:
+                - id: prj_7a2f90c1
+                  name: NSW 2013 tiles
+                  crs: null
+                  status: draft
+                  tileCount: 0
+                  siteCount: 0
+                  updatedAt: "2026-12-02T10:00:00.000Z"
+                  createdBy: alice
+                  lock:
+                    heldBy: alice
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: Create a project (editor)
+      description: The new project is a `draft` without a CRS and nobody holds its lock.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectCreate"
+            example:
+              name: NSW 2013 tiles
+      responses:
+        "201":
+          description: Project created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}:
+    get:
+      tags: [projects]
+      operationId: getProject
+      summary: Get a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      summary: Rename a project or change its status (editor holding the lock)
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectUpdate"
+            example:
+              status: paused
+      responses:
+        "200":
+          description: The updated project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      summary: Delete a project with its tiles, sites and annotations (editor holding the lock)
+      description: Exports stay unless they are deleted separately.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "204":
+          description: Project deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/lock:
+    post:
+      tags: [projects]
+      operationId: acquireProjectLock
+      summary: Take the editing lock of a project (editor)
+      description: |
+        The lock is a lease of 600 seconds (`APP_LOCK_TTL_SECONDS`). Taking it
+        again as the holder renews it; a lease that ran out can be taken by
+        anyone. A live lease of another editor answers 409 `LOCKED` with
+        `details.heldBy`. There is no force-unlock.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The caller holds the lock
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lock"
+              example:
+                heldBy: alice
+                expiresAt: "2026-12-02T10:10:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [projects]
+      operationId: releaseProjectLock
+      summary: Release the editing lock (editor)
+      description: |
+        Releasing when nobody holds the lock is fine (204). A live lease of
+        another editor answers 403 `NOT_LOCK_HOLDER`.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "204":
+          description: The caller no longer holds the lock
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/NotLockHolder"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/lock/heartbeat:
+    post:
+      tags: [projects]
+      operationId: heartbeatProjectLock
+      summary: Extend the lease; send it every 60 seconds (editor)
+      description: |
+        Only a live lease held by the caller is extended. After the lease ran
+        out the answer is 403 `NOT_LOCK_HOLDER` and the lock must be taken again.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The lease now ends at `expiresAt`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lock"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/NotLockHolder"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/upload:
     post:
       tags: [upload]
@@ -72,6 +442,10 @@ paths:
           $ref: "#/components/responses/UnsupportedFileType"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -110,6 +484,8 @@ paths:
                     crs: EPSG:32648
                   viewerUrl: /api/pointcloud/pc_8f3a1c/viewer/metadata.json
                   sourceId: null
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -144,6 +520,10 @@ paths:
                   message: A job is still running on this point cloud
                   requestId: req_4c1d9e
                   details: {}
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
     get:
@@ -179,6 +559,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "410":
           $ref: "#/components/responses/Gone"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -224,6 +606,8 @@ paths:
                   details: {}
         "410":
           $ref: "#/components/responses/Gone"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -262,6 +646,10 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -313,6 +701,10 @@ paths:
           $ref: "#/components/responses/Gone"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -368,11 +760,29 @@ paths:
                       message: The uploaded file is not a supported point cloud
         "404":
           $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "500":
           $ref: "#/components/responses/InternalError"
 
 components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: pce_session
+      description: Session cookie set by `login`; the browser sends it on every request
+
   parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      description: Opaque project ID
+      schema:
+        type: string
+      example: prj_7a2f90c1
+
     PointCloudId:
       name: id
       in: path
@@ -383,6 +793,138 @@ components:
       example: pc_8f3a1c
 
   schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+
+    Role:
+      type: string
+      enum: [editor, viewer]
+
+    User:
+      type: object
+      required: [id, username, role]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        role:
+          $ref: "#/components/schemas/Role"
+        impersonator:
+          type: [object, "null"]
+          description: The admin acting as this user, while they do; every change is logged as that admin acting as the user.
+          required: [username]
+          properties:
+            username: { type: string }
+
+    Session:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+
+    Limits:
+      type: object
+      required: [maxUploadBytes, jobTimeoutSeconds, jobWorkers]
+      properties:
+        maxUploadBytes:
+          type: integer
+          minimum: 0
+        jobTimeoutSeconds:
+          type: number
+          description: Each processing step (PDAL, 3D conversion) stops after this
+        jobWorkers:
+          type: integer
+          description: Builds, exports and 3D views running at once; the rest queue
+
+    PasswordChange:
+      properties:
+        current:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Current
+        new:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: New
+      additionalProperties: false
+      type: object
+      required:
+      - current
+      - new
+      title: PasswordChange
+
+    ProjectStatus:
+      type: string
+      enum: [draft, active, paused]
+
+    Lock:
+      type: object
+      required: [heldBy, expiresAt]
+      properties:
+        heldBy:
+          type: string
+          description: Username of the editor holding the lock
+        expiresAt:
+          type: string
+          format: date-time
+          description: End of the lease (UTC)
+
+    Project:
+      type: object
+      required: [id, name, crs, status, tileCount, siteCount, updatedAt, createdBy, lock]
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as prj_7a2f90c1
+        name: { type: string }
+        crs:
+          type: [string, "null"]
+          description: Set by the first tile, for example EPSG:28356
+        status:
+          $ref: "#/components/schemas/ProjectStatus"
+        tileCount:
+          type: integer
+          minimum: 0
+        siteCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: Username of the creator
+        lock:
+          oneOf:
+            - $ref: "#/components/schemas/Lock"
+            - type: "null"
+          description: The live lease, or null when nobody holds the lock
+
+    ProjectCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    ProjectUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status:
+          $ref: "#/components/schemas/ProjectStatus"
+
     PointCloud:
       type: object
       required: [id, filename, status, metadata]
@@ -516,6 +1058,12 @@ components:
         - METHOD_NOT_ALLOWED
         - CONFLICT
         - EMPTY_RESULT
+        - UNAUTHENTICATED
+        - INVALID_CREDENTIALS
+        - TOO_MANY_ATTEMPTS
+        - FORBIDDEN
+        - LOCKED
+        - NOT_LOCK_HOLDER
         - INTERNAL_ERROR
 
     ErrorResponse:
@@ -543,6 +1091,95 @@ components:
         type: string
 
   responses:
+    Unauthenticated:
+      description: No valid session cookie
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: UNAUTHENTICATED
+              message: Sign in to use this resource
+              requestId: req_4c1d9e
+              details: {}
+    Forbidden:
+      description: The route changes data and the user is a viewer
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: FORBIDDEN
+              message: Your role does not allow this action
+              requestId: req_4c1d9e
+              details: {}
+    Locked:
+      description: |
+        Another editor holds the project lock, or nobody does and a write needs
+        it. `details.heldBy` is the holder's username, or null when nobody holds
+        it; `details.expiresAt` is set when someone does.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            heldByAnother:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+            nobodyHoldsIt:
+              value:
+                error:
+                  code: LOCKED
+                  message: "Open the project first: nobody holds its lock"
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: null
+    NotLockHolder:
+      description: |
+        Either the user is a viewer (`FORBIDDEN`), or the caller does not hold a
+        live lease (`NOT_LOCK_HOLDER`; `details.heldBy` names the holder when
+        another editor does).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            notHolder:
+              value:
+                error:
+                  code: NOT_LOCK_HOLDER
+                  message: You do not hold the lock on this project
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: bob
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+            viewer:
+              value:
+                error:
+                  code: FORBIDDEN
+                  message: Your role does not allow this action
+                  requestId: req_4c1d9e
+                  details: {}
     FileTooLarge:
       description: The file exceeds the upload limit
       headers:
