@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 import { expect, test, type Page, type Route } from '@playwright/test'
+import { mockSession } from './session'
 
 // Same approach as measure.spec.ts: the backend is intercepted, Potree is real, and the
 // octree is the generated fixture (40 x 40 grid at UTM 500000/2000000).
@@ -54,6 +55,7 @@ function job(state: string, extra: Record<string, unknown> = {}) {
 async function mockBackend(page: Page) {
   const cropRequests: unknown[] = []
   let polls = 0
+  await mockSession(page)
   await page.route(`**/api/pointcloud/${ID}`, (route) =>
     json(route, {
       id: ID,

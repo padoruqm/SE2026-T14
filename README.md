@@ -118,6 +118,8 @@ npm run build
 
 Đặt `VITE_API_BASE_URL` (xem `.env.example`) để trỏ tới backend; mặc định `http://127.0.0.1:8000`.
 
+**Đăng nhập:** mọi trang trừ `/login` cần đăng nhập. Chưa đăng nhập thì ứng dụng chuyển tới `/login?next=<trang đang mở>` và quay lại đúng trang đó sau khi đăng nhập; chỉ nhận `next` là đường dẫn trong cùng site. Khi một request bị trả 401 (phiên hết hạn hoặc tài khoản đăng nhập ở nơi khác) ứng dụng cũng chuyển tới trang đăng nhập (`ended=1`). Ở môi trường dev, `npm run dev` chuyển tiếp `/api` tới `http://127.0.0.1:8000` nên cookie phiên đi cùng; chạy với `VITE_API_BASE_URL=` (rỗng) để dùng đường này. `useProjectLock(projectId)` giữ khoá dự án (heartbeat mỗi 60 giây, tự trả khi rời trang); viewer chỉ đọc nên không gọi API khoá.
+
 ## Test E2E (S2-D4, #22)
 
 `frontend/e2e/measure.spec.ts` chạy trên Chromium thật: upload `.las` → chờ convert → mở `/viewer/:id` → bật Measure, chọn hai điểm trên point cloud → kiểm tra X/Y/Z, Distance/Horizontal/Vertical khớp với From/To → xoá phép đo và xác nhận không có request ghi nào.

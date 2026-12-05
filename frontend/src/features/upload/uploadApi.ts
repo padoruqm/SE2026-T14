@@ -5,9 +5,11 @@ import {
 } from '@/api/generated'
 import type { Job, PointCloud } from '@/api/generated'
 import { createClient } from '@/api/generated/client'
+import { reportUnauthorized } from '@/api/unauthorized'
 import { apiBaseUrl } from '@/shared/config'
 
 const client = createClient({ baseUrl: apiBaseUrl })
+reportUnauthorized(client)
 
 export class PointCloudRequestError extends Error {
   constructor(
