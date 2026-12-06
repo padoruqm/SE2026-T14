@@ -8,7 +8,7 @@ MVP đi theo luồng Upload → 3D Viewer → Measure → Crop → Export; Filte
 - Viewer: Potree/Three.js.
 - Backend: Python + FastAPI.
 - Processing: PDAL + PotreeConverter.
-- Runtime: Docker Compose; storage filesystem ở MVP.
+- Runtime: Docker Compose; MinIO/S3 làm kho file trong Compose, filesystem cho phát triển local.
 
 Việc tích hợp viewer Potree/Vite, PDAL và hỗ trợ LAZ vẫn cần spike; không xem đó là cam kết về khả năng hoặc phiên bản đã kiểm chứng.
 
@@ -27,7 +27,11 @@ docker compose up --build
 
 Backend chạy ở `linux/amd64` vì PotreeConverter chỉ có bản x86-64; trên Apple Silicon Docker giả lập nên build chậm hơn nhưng convert chạy được. Image frontend tải Potree bằng `scripts/fetch-potree.sh` (qua build context `scripts` trong `compose.yaml`), nên cần Docker Compose ≥ 2.17. Kết quả chạy trên bản clone sạch nằm ở [scripts/clean-machine-test.md](scripts/clean-machine-test.md).
 
-Mở frontend tại `http://localhost:5173`; health endpoint backend là `http://localhost:8000/health`. Frontend chuyển tiếp `/api/` tới backend, nên không cần đặt URL backend trong trình duyệt. Upload được lưu trong named volume `point-cloud-data`; dừng dịch vụ bằng `docker compose down`. Các cổng và giới hạn upload có thể đổi qua biến môi trường `FRONTEND_PORT`, `BACKEND_PORT` và `APP_MAX_UPLOAD_BYTES`; không cần tạo hoặc commit `.env`.
+Mở frontend tại `http://localhost:5173`; health endpoint backend là `http://localhost:8000/health`. Frontend chuyển tiếp `/api/` tới backend, nên không cần đặt URL backend trong trình duyệt. SQLite và cache cục bộ nằm trong named volume `point-cloud-data`; file bền vững nằm trong bucket MinIO ở volume `object-data`. Dừng dịch vụ bằng `docker compose down` (không dùng `-v` nếu muốn giữ dữ liệu). Các cổng và giới hạn upload có thể đổi qua `FRONTEND_PORT`, `BACKEND_PORT` và `APP_MAX_UPLOAD_BYTES`; không cần tạo hoặc commit `.env`.
+
+`APP_STORAGE=s3` dùng bucket S3/MinIO làm nguồn dữ liệu; máy chủ giữ cache giới hạn bởi `APP_CACHE_MAX_GB` (mặc định 20 GiB). `APP_MIN_FREE_GB` (mặc định 5 GiB) là dung lượng trống tối thiểu cần giữ trên đĩa. Compose khởi động MinIO và chờ endpoint sẵn sàng; nếu object store không truy cập được, backend báo lỗi `OBJECT_STORE_UNAVAILABLE` thay vì chờ vô hạn. Đổi `MINIO_ROOT_USER` và `MINIO_ROOT_PASSWORD` khỏi giá trị phát triển trước khi dùng ngoài máy cá nhân.
+
+Để giữ chế độ filesystem khi chạy backend trực tiếp, đặt `APP_STORAGE=local`. Nếu chuyển dữ liệu local hiện có sang MinIO, cấu hình S3 trước rồi chạy `docker compose exec backend python -m app.storage.migrate`; thêm `--drop-served` chỉ sau khi xác nhận bản sao bucket đã có đủ dữ liệu và muốn xoá cache kết quả đã phục vụ.
 
 ### Đăng nhập, vai trò và khoá dự án
 
@@ -80,6 +84,7 @@ Mọi lỗi dùng chung một schema:
 | 422 | `INVALID_POINT_CLOUD` | Sai chữ ký LAS, tệp rỗng hoặc quá ngắn |
 | 422 | `VALIDATION_ERROR` | Thiếu field `file` hoặc request sai định dạng |
 | 500 | `INTERNAL_ERROR` | Lỗi không dự đoán; không lộ chi tiết nội bộ |
+| 503 | `OBJECT_STORE_UNAVAILABLE` | MinIO/S3 không truy cập được hoặc từ chối yêu cầu lưu trữ |
 
 Sau khi upload, gọi `POST /api/pointcloud/{id}/convert` để tạo job convert (`202`, trả `Job` ở trạng thái `queued`) rồi poll `GET /api/job/{id}` tới khi `state` là `succeeded` hoặc `failed`. Job chạy nền trong tiến trình backend và lưu trong bộ nhớ nên mất khi restart; job cũng không bị xoá nên bộ nhớ tăng dần (chấp nhận được ở MVP). Kết quả ghi vào `<APP_STORAGE_ROOT>/converted/<id>/`. Gọi lại convert khi đã có kết quả hoặc job đang chạy trả `409 CONFLICT`, trừ khi gửi `{"force": true}`.
 

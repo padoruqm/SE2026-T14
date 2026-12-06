@@ -1,17 +1,28 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
+import posixpath
 import re
 import shutil
 import tempfile
+import time
 from collections.abc import AsyncIterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from app.core.errors import ConflictError
+from app.storage.objects import ObjectStore
+
+logger = logging.getLogger(__name__)
 
 _DATASET_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _SUFFIX = re.compile(r"\.[A-Za-z0-9]{1,8}")
 _RESERVED_SUFFIXES = frozenset({".part"})
+_PRUNE_GRACE_SECONDS = 1800
 
 
 class UploadTooLargeError(ValueError):
@@ -22,12 +33,82 @@ class InvalidStorageKeyError(ValueError):
     pass
 
 
+class DiskFullError(ConflictError):
+    def __init__(self, free: int, reserve: int) -> None:
+        super().__init__(
+            f"The server disk is nearly full ({free / 1024**3:.1f} GB free, "
+            f"{reserve / 1024**3:.0f} GB are kept free)."
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RemoteFile:
+    """A file served from object storage rather than the local disk."""
+
+    key: str
+    size: int
+
+
+StoredFile = Path | RemoteFile
+
+
 class LocalDatasetStorage:
-    def __init__(self, root: Path, max_upload_bytes: int) -> None:
+    def __init__(
+        self,
+        root: Path,
+        max_upload_bytes: int,
+        objects: ObjectStore | None = None,
+        cache_max_bytes: int | None = None,
+    ) -> None:
+        self._root = root
         self._upload_root = root / "uploads"
         self._converted_root = root / "converted"
         self._record_root = root / "metadata"
         self._max_upload_bytes = max_upload_bytes
+        self._objects = objects
+        self._cache_max_bytes = cache_max_bytes
+        self.min_free_bytes = 0
+
+    @property
+    def objects(self) -> ObjectStore | None:
+        return self._objects
+
+    def free_bytes(self) -> int:
+        self._root.mkdir(parents=True, exist_ok=True)
+        return shutil.disk_usage(self._root).free
+
+    def ensure_free(self, needed: int = 0) -> None:
+        free = self.free_bytes()
+        if free - needed < self.min_free_bytes:
+            raise DiskFullError(free, self.min_free_bytes)
+
+    def _key(self, path: Path) -> str:
+        return path.relative_to(self._root).as_posix()
+
+    def _push(self, path: Path) -> None:
+        if self._objects is not None:
+            self._objects.put_file(self._key(path), path)
+
+    def _pull(self, path: Path) -> bool:
+        if self._objects is None:
+            return False
+        return self._objects.get_file(self._key(path), path)
+
+    def _forget(self, *paths: Path) -> None:
+        if self._objects is not None:
+            self._objects.delete([self._key(path) for path in paths])
+
+    def _forget_prefix(self, prefix: str) -> None:
+        if self._objects is not None:
+            self._objects.delete(list(self._objects.list(prefix)))
+
+    @staticmethod
+    def _touch(path: Path) -> Path:
+        try:
+            os.utime(path)
+        except OSError:
+            logger.warning("Could not update the cache access time for %s", path)
+        return path
 
     async def save(
         self,
@@ -42,6 +123,7 @@ class LocalDatasetStorage:
 
         self._upload_root.mkdir(parents=True, exist_ok=True)
         destination = self._upload_root / f"{dataset_id}{suffix}"
+        self.ensure_free()
         partial = destination.with_suffix(f"{suffix}.part")
         if destination.is_symlink() or partial.is_symlink():
             raise InvalidStorageKeyError("Refusing to write through a symbolic link")
@@ -59,10 +141,12 @@ class LocalDatasetStorage:
             partial.unlink(missing_ok=True)
             raise
 
+        if self._objects is not None:
+            await asyncio.to_thread(self._push, destination)
+            await asyncio.to_thread(self.prune_cache)
         return destination, size
 
-    def find(self, dataset_id: str) -> Path | None:
-        """Return the stored upload for `dataset_id`, or None if there is none."""
+    def _local_upload(self, dataset_id: str) -> Path | None:
         if not _DATASET_ID.fullmatch(dataset_id) or not self._upload_root.is_dir():
             return None
         for candidate in sorted(self._upload_root.glob(f"{dataset_id}.*")):
@@ -74,11 +158,37 @@ class LocalDatasetStorage:
                 return candidate
         return None
 
+    def _remote_uploads(self, dataset_id: str) -> list[str]:
+        if self._objects is None or not _DATASET_ID.fullmatch(dataset_id):
+            return []
+        return sorted(
+            key
+            for key in self._objects.list(f"uploads/{dataset_id}.")
+            if _SUFFIX.fullmatch(posixpath.splitext(key)[1])
+            and posixpath.splitext(key)[1].lower() not in _RESERVED_SUFFIXES
+        )
+
+    def find(self, dataset_id: str) -> Path | None:
+        """Return the stored upload for `dataset_id`, or None if there is none."""
+        local = self._local_upload(dataset_id)
+        if local is not None:
+            return self._touch(local)
+        for key in self._remote_uploads(dataset_id):
+            path = self._root / key
+            if self._pull(path):
+                return self._touch(path)
+        return None
+
+    def has_upload(self, dataset_id: str) -> bool:
+        return self._local_upload(dataset_id) is not None or bool(self._remote_uploads(dataset_id))
+
     def discard_upload(self, dataset_id: str) -> None:
         """Delete the stored upload for `dataset_id`; unknown ids are ignored."""
-        upload = self.find(dataset_id)
+        upload = self._local_upload(dataset_id)
         if upload is not None:
             upload.unlink(missing_ok=True)
+        if self._objects is not None:
+            self._objects.delete(self._remote_uploads(dataset_id))
 
     def store_file(self, dataset_id: str, source: Path) -> Path:
         """Move a finished point cloud file into the uploads under `dataset_id`.
@@ -111,6 +221,9 @@ class LocalDatasetStorage:
                 partial.unlink(missing_ok=True)
                 raise
             source.unlink()
+        if self._objects is not None:
+            self._push(destination)
+            self.prune_cache()
         return destination
 
     def write_record(self, dataset_id: str, record: Mapping[str, Any]) -> None:
@@ -135,6 +248,8 @@ class LocalDatasetStorage:
             partial.unlink(missing_ok=True)
             raise
 
+        self._push(destination)
+
     def read_record(self, dataset_id: str) -> dict[str, Any] | None:
         """Return the record for `dataset_id`, or None if there is none.
 
@@ -144,7 +259,7 @@ class LocalDatasetStorage:
         if not _DATASET_ID.fullmatch(dataset_id):
             return None
         path = self._record_root / f"{dataset_id}.json"
-        if path.is_symlink() or not path.is_file():
+        if path.is_symlink() or (not path.is_file() and not self._pull(path)):
             return None
         record = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(record, dict):
@@ -153,13 +268,21 @@ class LocalDatasetStorage:
 
     def list_record_ids(self) -> list[str]:
         """Return the id of every stored record, in no particular order."""
-        if not self._record_root.is_dir():
-            return []
-        return [
-            path.stem
-            for path in self._record_root.glob("*.json")
-            if _DATASET_ID.fullmatch(path.stem) and path.is_file() and not path.is_symlink()
-        ]
+        ids: set[str] = set()
+        if self._record_root.is_dir():
+            ids.update(
+                path.stem
+                for path in self._record_root.glob("*.json")
+                if _DATASET_ID.fullmatch(path.stem) and path.is_file() and not path.is_symlink()
+            )
+        if self._objects is not None:
+            ids.update(
+                stem
+                for key in self._objects.list("metadata/")
+                for stem, extension in [posixpath.splitext(posixpath.basename(key))]
+                if extension == ".json" and _DATASET_ID.fullmatch(stem)
+            )
+        return list(ids)
 
     def delete_record(self, dataset_id: str) -> None:
         """Delete the record for `dataset_id`; unknown ids are ignored."""
@@ -168,8 +291,9 @@ class LocalDatasetStorage:
         path = self._record_root / f"{dataset_id}.json"
         # unlink removes a symlink itself, never what it points to.
         path.unlink(missing_ok=True)
+        self._forget(path)
 
-    def converted_file(self, dataset_id: str, relative_path: str) -> Path | None:
+    def converted_file(self, dataset_id: str, relative_path: str) -> StoredFile | None:
         """Return a regular file inside the converted result, or None.
 
         Anything that could leave the result directory, a path with a null byte,
@@ -178,8 +302,10 @@ class LocalDatasetStorage:
         if not _DATASET_ID.fullmatch(dataset_id) or "\0" in relative_path:
             return None
         result = self._converted_root / dataset_id
-        if result.is_symlink() or not result.is_dir():
+        if result.is_symlink():
             return None
+        if not result.is_dir():
+            return self._remote_converted_file(dataset_id, relative_path)
 
         # Resolve the result once, so a symlink *above* it (a symlinked storage root,
         # or /var -> /private/var on macOS) is fine; only links below it are refused.
@@ -187,10 +313,28 @@ class LocalDatasetStorage:
         target = Path(os.path.normpath(base / relative_path))
         if not target.is_relative_to(base) or Path(os.path.realpath(target)) != target:
             return None
-        return target if target.is_file() else None
+        return (
+            target if target.is_file() else self._remote_converted_file(dataset_id, relative_path)
+        )
+
+    def _remote_converted_file(self, dataset_id: str, relative_path: str) -> RemoteFile | None:
+        if self._objects is None:
+            return None
+        relative = posixpath.normpath(relative_path.replace("\\", "/"))
+        if relative.startswith(("../", "/")) or relative in {".", ".."}:
+            return None
+        key = f"converted/{dataset_id}/{relative}"
+        size = self._objects.size(key)
+        return RemoteFile(key, size) if size is not None else None
 
     def has_converted(self, dataset_id: str) -> bool:
-        return (self._converted_root / dataset_id).is_dir()
+        if (self._converted_root / dataset_id).is_dir():
+            return True
+        return (
+            self._objects is not None
+            and _DATASET_ID.fullmatch(dataset_id) is not None
+            and bool(self._objects.list(f"converted/{dataset_id}/"))
+        )
 
     def discard_converted(self, dataset_id: str) -> None:
         """Delete the converted result for `dataset_id`; unknown ids are ignored."""
@@ -198,6 +342,7 @@ class LocalDatasetStorage:
             destination = self._converted_root / dataset_id
             if not destination.is_symlink():
                 shutil.rmtree(destination, ignore_errors=True)
+            self._forget_prefix(f"converted/{dataset_id}/")
 
     def new_staging_dir(self, dataset_id: str) -> Path:
         """Create an empty directory next to the results for a conversion to work in."""
@@ -226,6 +371,53 @@ class LocalDatasetStorage:
         finally:
             if previous is not None:
                 shutil.rmtree(previous, ignore_errors=True)
+        if self._objects is not None:
+            self._upload_converted(dataset_id, destination)
+
+    def _upload_converted(self, dataset_id: str, directory: Path) -> None:
+        if self._objects is None:
+            return
+        prefix = f"converted/{dataset_id}/"
+        uploaded: set[str] = set()
+        for path in sorted(p for p in directory.rglob("*") if p.is_file() and not p.is_symlink()):
+            key = prefix + path.relative_to(directory).as_posix()
+            self._objects.put_file(key, path)
+            uploaded.add(key)
+        stale = [key for key in self._objects.list(prefix) if key not in uploaded]
+        self._objects.delete(stale)
+        shutil.rmtree(directory, ignore_errors=True)
 
     def discard_staging_dir(self, staging: Path) -> None:
         shutil.rmtree(staging, ignore_errors=True)
+
+    def _cached_inputs(self) -> list[Path]:
+        files = list(self._upload_root.glob("*")) if self._upload_root.is_dir() else []
+        return [
+            path
+            for path in files
+            if path.is_file()
+            and not path.is_symlink()
+            and path.suffix.lower() not in _RESERVED_SUFFIXES
+        ]
+
+    def prune_cache(self) -> int:
+        """Prune old local upload copies already stored in the object store."""
+        if self._objects is None or self._cache_max_bytes is None:
+            return 0
+        files = [(path, path.stat()) for path in self._cached_inputs()]
+        total = sum(stat.st_size for _, stat in files)
+        if total <= self._cache_max_bytes:
+            return 0
+        remote = self._objects.list("uploads/")
+        freed = 0
+        now = time.time()
+        for path, stat in sorted(files, key=lambda item: item[1].st_mtime):
+            if total - freed <= self._cache_max_bytes:
+                break
+            if now - stat.st_mtime < _PRUNE_GRACE_SECONDS:
+                continue
+            if remote.get(self._key(path)) != stat.st_size:
+                continue
+            path.unlink(missing_ok=True)
+            freed += stat.st_size
+        return freed

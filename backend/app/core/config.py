@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from app.storage.objects import ObjectStore, S3ObjectStore, S3Settings
+
 Role = Literal["editor", "viewer"]
 ROLES: tuple[str, ...] = ("editor", "viewer")
 
@@ -47,6 +49,14 @@ class Settings:
     session_ttl_seconds: int = 43200
     lock_ttl_seconds: int = 600
     db_path: Path | None = None
+    storage: str = "local"
+    s3_endpoint: str | None = None
+    s3_bucket: str = "pce"
+    s3_access_key: str | None = None
+    s3_secret_key: str | None = None
+    s3_region: str = "us-east-1"
+    cache_max_bytes: int | None = None
+    min_free_bytes: int = 0
 
     @property
     def database_path(self) -> Path:
@@ -66,4 +76,37 @@ class Settings:
             session_ttl_seconds=int(os.getenv("APP_SESSION_TTL_SECONDS") or 43200),
             lock_ttl_seconds=int(os.getenv("APP_LOCK_TTL_SECONDS") or 600),
             db_path=Path(os.environ["APP_DB_PATH"]) if os.getenv("APP_DB_PATH") else None,
+            storage=(os.getenv("APP_STORAGE") or "local").strip().lower(),
+            s3_endpoint=os.getenv("APP_S3_ENDPOINT") or None,
+            s3_bucket=os.getenv("APP_S3_BUCKET") or "pce",
+            s3_access_key=os.getenv("APP_S3_ACCESS_KEY") or None,
+            s3_secret_key=os.getenv("APP_S3_SECRET_KEY") or None,
+            s3_region=os.getenv("APP_S3_REGION") or "us-east-1",
+            cache_max_bytes=(
+                int(float(os.environ["APP_CACHE_MAX_GB"]) * 1024**3)
+                if os.getenv("APP_CACHE_MAX_GB")
+                else None
+            ),
+            min_free_bytes=int(float(os.getenv("APP_MIN_FREE_GB") or 5) * 1024**3),
+        )
+
+    def object_store(self) -> ObjectStore | None:
+        """Create an object store when configured, or use local storage."""
+        if self.storage == "local":
+            return None
+        if self.storage != "s3":
+            raise ValueError(f"APP_STORAGE must be local or s3, got {self.storage!r}")
+        if not (self.s3_endpoint and self.s3_access_key and self.s3_secret_key):
+            raise ValueError(
+                "APP_STORAGE=s3 needs APP_S3_ENDPOINT, APP_S3_ACCESS_KEY "
+                "and APP_S3_SECRET_KEY"
+            )
+        return S3ObjectStore(
+            S3Settings(
+                endpoint=self.s3_endpoint,
+                bucket=self.s3_bucket,
+                access_key=self.s3_access_key,
+                secret_key=self.s3_secret_key,
+                region=self.s3_region,
+            )
         )

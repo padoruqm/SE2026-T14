@@ -18,6 +18,7 @@ from app.jobs.store import JobStore
 from app.processing import PdalCropProcessor, PotreeConverterProcessor, Processor
 from app.services.auth import ensure_dev_user, seed_users
 from app.storage.local import LocalDatasetStorage
+from app.storage.objects import ObjectStore
 
 
 def _prepare_database(app: FastAPI) -> None:
@@ -38,6 +39,7 @@ def create_app(
     processor: Processor | None = None,
     crop_processor: Processor | None = None,
     clock: Clock | None = None,
+    objects: ObjectStore | None = None,
 ) -> FastAPI:
     resolved_settings = settings or Settings.from_environment()
     app = FastAPI(title="Point Cloud Explorer API", version="0.1.0")
@@ -48,7 +50,10 @@ def create_app(
     app.state.storage = LocalDatasetStorage(
         root=resolved_settings.storage_root,
         max_upload_bytes=resolved_settings.max_upload_bytes,
+        objects=objects if objects is not None else resolved_settings.object_store(),
+        cache_max_bytes=resolved_settings.cache_max_bytes,
     )
+    app.state.storage.min_free_bytes = resolved_settings.min_free_bytes
     app.state.job_store = JobStore()
     converter = processor or PotreeConverterProcessor(
         executable=resolved_settings.potree_converter_path,

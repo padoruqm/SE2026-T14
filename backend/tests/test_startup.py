@@ -88,3 +88,37 @@ class SettingsTest(unittest.TestCase):
             (5, 7, Path("y.db")),
             (settings.session_ttl_seconds, settings.lock_ttl_seconds, settings.database_path),
         )
+
+    def test_from_environment_reads_object_storage_settings(self) -> None:
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "APP_STORAGE": "s3",
+                "APP_S3_ENDPOINT": "http://localhost:9000",
+                "APP_S3_BUCKET": "pce-test",
+                "APP_S3_ACCESS_KEY": "user",
+                "APP_S3_SECRET_KEY": "secret",
+                "APP_CACHE_MAX_GB": "1.5",
+                "APP_MIN_FREE_GB": "2",
+            },
+            clear=True,
+        ):
+            settings = Settings.from_environment()
+
+        self.assertEqual("s3", settings.storage)
+        self.assertEqual("pce-test", settings.s3_bucket)
+        self.assertEqual(int(1.5 * 1024**3), settings.cache_max_bytes)
+        self.assertEqual(2 * 1024**3, settings.min_free_bytes)
+
+    def test_object_store_requires_s3_connection_settings(self) -> None:
+        settings = Settings(
+            storage_root=Path("data"),
+            max_upload_bytes=1,
+            storage="s3",
+        )
+
+        with self.assertRaisesRegex(ValueError, "APP_S3_ENDPOINT"):
+            settings.object_store()
