@@ -8,7 +8,7 @@ help:
 	@printf '%s\n' 'Available targets: dev, test, lint'
 	@printf '%s\n' 'dev: run the FastAPI backend on http://127.0.0.1:8000'
 	@printf '%s\n' 'test: run backend unit/API tests'
-	@printf '%s\n' 'lint: check Python syntax and whitespace errors'
+	@printf '%s\n' 'lint: run Ruff lint and formatting checks, then check whitespace'
 
 dev:
 	$(BACKEND_ENV) $(PYTHON) -m uvicorn app.main:app --reload
@@ -17,5 +17,5 @@ test:
 	$(BACKEND_ENV) $(PYTHON) -m unittest discover -s backend/tests -v
 
 lint:
-	$(PYTHON) -m compileall -q backend/app backend/tests
+	cd backend && ruff check . && ruff format --check .
 	git diff --check
