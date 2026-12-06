@@ -50,7 +50,7 @@ class JobResponse(BaseModel):
     error: JobErrorResponse | None
 
     @classmethod
-    def from_job(cls, job: Job) -> "JobResponse":
+    def from_job(cls, job: Job) -> JobResponse:
         return cls(
             id=job.id,
             type=job.type,
@@ -103,12 +103,8 @@ async def convert_point_cloud(
     responses=_CROP_ERRORS,
     dependencies=[Depends(require_editor)],
 )
-async def crop_point_cloud(
-    point_cloud_id: str, body: CropRequest, request: Request
-) -> JobResponse:
-    job = request.app.state.crops.start(
-        point_cloud_id, body.bounds.model_dump(), body.outputFormat
-    )
+async def crop_point_cloud(point_cloud_id: str, body: CropRequest, request: Request) -> JobResponse:
+    job = request.app.state.crops.start(point_cloud_id, body.bounds.model_dump(), body.outputFormat)
     return JobResponse.from_job(job)
 
 

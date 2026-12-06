@@ -4,8 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.db import connect
 from auth_fixtures import FakeClock, build_secured_app, signed_in
+
+from app.db import connect
 
 
 class ProjectsApiTest(unittest.TestCase):
@@ -31,8 +32,15 @@ class ProjectsApiTest(unittest.TestCase):
 
         self.assertEqual(
             {
-                "id", "name", "crs", "status", "tileCount", "siteCount",
-                "updatedAt", "createdBy", "lock",
+                "id",
+                "name",
+                "crs",
+                "status",
+                "tileCount",
+                "siteCount",
+                "updatedAt",
+                "createdBy",
+                "lock",
             },
             set(project),
         )
@@ -41,8 +49,12 @@ class ProjectsApiTest(unittest.TestCase):
         self.assertEqual(
             (None, "draft", 0, 0, "alice", None),
             (
-                project["crs"], project["status"], project["tileCount"],
-                project["siteCount"], project["createdBy"], project["lock"],
+                project["crs"],
+                project["status"],
+                project["tileCount"],
+                project["siteCount"],
+                project["createdBy"],
+                project["lock"],
             ),
         )
         self.assertEqual("2026-12-02T10:00:00.000Z", project["updatedAt"])
@@ -118,7 +130,9 @@ class ProjectsApiTest(unittest.TestCase):
         self.assertEqual("Survey", self.alice.get(f"/api/projects/{project['id']}").json()["name"])
 
     def test_patch_and_delete_of_an_unknown_project_are_404(self) -> None:
-        self.assertEqual(404, self.alice.patch("/api/projects/prj_x", json={"name": "A"}).status_code)
+        self.assertEqual(
+            404, self.alice.patch("/api/projects/prj_x", json={"name": "A"}).status_code
+        )
         self.assertEqual(404, self.alice.delete("/api/projects/prj_x").status_code)
 
     def test_delete_removes_the_project_its_lock_and_its_files(self) -> None:

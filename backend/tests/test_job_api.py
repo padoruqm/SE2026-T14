@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from las_fixtures import build_las
+from test_convert_flow import BlockingProcessor, RecordingProcessor
 
 from app.core.config import Settings
 from app.main import create_app
 from app.processing.errors import ProcessorExecutionError, ProcessorTimeoutError
-from las_fixtures import build_las
-from test_convert_flow import BlockingProcessor, RecordingProcessor
 
 FINISHED_STATES = ("succeeded", "failed")
 

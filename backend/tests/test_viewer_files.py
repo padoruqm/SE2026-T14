@@ -7,11 +7,11 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from las_fixtures import build_las
 
 from app.core.config import Settings
 from app.main import create_app
 from app.processing import ProcessingContext, ProcessingResult
-from las_fixtures import build_las
 
 OCTREE = bytes(range(256)) * 4
 SECRET = b"top secret"

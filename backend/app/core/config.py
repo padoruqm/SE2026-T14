@@ -53,15 +53,13 @@ class Settings:
         return self.db_path or self.storage_root / "app.db"
 
     @classmethod
-    def from_environment(cls) -> "Settings":
+    def from_environment(cls) -> Settings:
         storage_root = Path(os.getenv("APP_STORAGE_ROOT", "./data/runtime"))
         return cls(
             storage_root=storage_root,
             max_upload_bytes=int(os.getenv("APP_MAX_UPLOAD_BYTES", 100 * 1024 * 1024)),
             potree_converter_path=os.getenv("APP_POTREE_CONVERTER_PATH") or None,
-            conversion_timeout_seconds=float(
-                os.getenv("APP_JOB_TIMEOUT_SECONDS") or 600
-            ),
+            conversion_timeout_seconds=float(os.getenv("APP_JOB_TIMEOUT_SECONDS") or 600),
             job_workers=int(os.getenv("APP_JOB_WORKERS") or 1),
             auth_disabled=os.getenv("APP_AUTH_DISABLED", "").strip() == "1",
             users=parse_users(os.getenv("APP_USERS", "")),

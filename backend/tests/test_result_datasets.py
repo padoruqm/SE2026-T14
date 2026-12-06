@@ -7,13 +7,13 @@ from pathlib import Path
 from unittest import mock
 
 from fastapi.testclient import TestClient
+from las_fixtures import build_las
 
 from app.core.config import Settings
 from app.core.errors import GoneError, NotFoundError
 from app.main import create_app
 from app.services.datasets import DatasetService
 from app.services.las_metadata import LasBounds, LasMetadata
-from las_fixtures import build_las
 
 CROPPED = LasMetadata(
     point_count=10,
@@ -36,9 +36,7 @@ class ResultDatasetTest(unittest.TestCase):
         self.service = DatasetService(self.storage, self.client.app.state.job_store)
 
     def _upload(self) -> str:
-        response = self.client.post(
-            "/api/upload", files={"file": ("survey.las", build_las())}
-        )
+        response = self.client.post("/api/upload", files={"file": ("survey.las", build_las())})
         self.assertEqual(201, response.status_code)
         return response.json()["id"]
 
@@ -56,9 +54,7 @@ class ResultDatasetTest(unittest.TestCase):
     def _result(self, source_id: str) -> str:
         staging = self.storage.new_staging_dir("crop")
         (staging / "metadata.json").write_text('{"version": "2.0"}', encoding="utf-8")
-        return self.service.create_result(
-            source_id, "survey-crop.las", CROPPED, staging
-        ).id
+        return self.service.create_result(source_id, "survey-crop.las", CROPPED, staging).id
 
     def _assert_error(self, response, status: int, code: str) -> None:
         self.assertEqual(status, response.status_code)
@@ -166,9 +162,7 @@ class ResultDatasetTest(unittest.TestCase):
         source_id = self._converted_source()
         staging = self.storage.new_staging_dir("crop")
 
-        with mock.patch.object(
-            self.storage, "write_record", side_effect=OSError("disk full")
-        ):
+        with mock.patch.object(self.storage, "write_record", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 self.service.create_result(source_id, "crop.las", CROPPED, staging)
 

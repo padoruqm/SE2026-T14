@@ -12,13 +12,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from las_fixtures import build_las
 
 from app.core.config import Settings
 from app.main import create_app
 from app.processing import PotreeConverterProcessor, ProcessingContext, ProcessingResult
 from app.processing.errors import ProcessingInputError, ProcessorExecutionError
 from app.storage.local import LocalDatasetStorage
-from las_fixtures import build_las
 
 LAS_BYTES = build_las()
 
@@ -119,18 +119,16 @@ class ConvertFlowTest(unittest.TestCase):
             self.assertEqual("convert", accepted["type"])
             job = self._wait_for_job(client, accepted["id"])
 
-        self.assertTrue(
-            any(record.job_id == accepted["id"] for record in captured.records)
-        )
+        self.assertTrue(any(record.job_id == accepted["id"] for record in captured.records))
         self.assertEqual("succeeded", job["state"])
         self.assertEqual(100, job["progress"])
         self.assertEqual(point_cloud_id, job["resultId"])
         self.assertIsNone(job["error"])
-        self.assertEqual(
-            [self.root / "uploads" / f"{point_cloud_id}.las"], processor.calls
-        )
+        self.assertEqual([self.root / "uploads" / f"{point_cloud_id}.las"], processor.calls)
         self.assertTrue((self.root / "converted" / point_cloud_id / "metadata.json").is_file())
-        self.assertEqual([], [p for p in (self.root / "converted").iterdir() if p.name.startswith(".")])
+        self.assertEqual(
+            [], [p for p in (self.root / "converted").iterdir() if p.name.startswith(".")]
+        )
 
     def test_synchronous_processor_does_not_block_job_api_requests(self) -> None:
         processor = BlockingProgressProcessor()
@@ -138,18 +136,16 @@ class ConvertFlowTest(unittest.TestCase):
         point_cloud_id = self._upload(client)
 
         with ThreadPoolExecutor(max_workers=2) as executor:
-            convert = executor.submit(
-                client.post, f"/api/pointcloud/{point_cloud_id}/convert"
-            )
+            convert = executor.submit(client.post, f"/api/pointcloud/{point_cloud_id}/convert")
             try:
                 self.assertTrue(processor.started.wait(timeout=2))
                 response = convert.result(timeout=2)
                 self.assertEqual(202, response.status_code)
                 job_id = response.json()["id"]
 
-                status_response = executor.submit(
-                    client.get, f"/api/job/{job_id}"
-                ).result(timeout=2)
+                status_response = executor.submit(client.get, f"/api/job/{job_id}").result(
+                    timeout=2
+                )
                 self.assertEqual(200, status_response.status_code)
                 self.assertEqual("running", status_response.json()["state"])
                 self.assertEqual(37, status_response.json()["progress"])
@@ -172,15 +168,11 @@ class ConvertFlowTest(unittest.TestCase):
         self.assertEqual([], list((self.root / "converted").iterdir()))
 
     def test_processor_crash_is_an_internal_error_not_an_invalid_file(self) -> None:
-        client = self._client(
-            RecordingProcessor(ProcessorExecutionError("boom", 1, "stderr text"))
-        )
+        client = self._client(RecordingProcessor(ProcessorExecutionError("boom", 1, "stderr text")))
         point_cloud_id = self._upload(client)
 
         with self.assertLogs("app.jobs.runner", level="ERROR") as captured:
-            job_id = client.post(
-                f"/api/pointcloud/{point_cloud_id}/convert"
-            ).json()["id"]
+            job_id = client.post(f"/api/pointcloud/{point_cloud_id}/convert").json()["id"]
             job = self._wait_for_job(client, job_id)
 
         self.assertEqual("failed", job["state"])
@@ -222,9 +214,7 @@ class ConvertFlowTest(unittest.TestCase):
         self._wait_for_job(client, job_id)
 
         conflict = client.post(f"/api/pointcloud/{point_cloud_id}/convert")
-        forced = client.post(
-            f"/api/pointcloud/{point_cloud_id}/convert", json={"force": True}
-        )
+        forced = client.post(f"/api/pointcloud/{point_cloud_id}/convert", json={"force": True})
 
         self.assertEqual(409, conflict.status_code)
         self.assertEqual("CONFLICT", conflict.json()["error"]["code"])
@@ -268,9 +258,7 @@ class PublishConvertedTest(unittest.TestCase):
         self.storage.publish_converted("pc_a", self._staged("new"))
 
         converted = self.root / "converted"
-        self.assertEqual(
-            "new", (converted / "pc_a" / "metadata.json").read_text(encoding="utf-8")
-        )
+        self.assertEqual("new", (converted / "pc_a" / "metadata.json").read_text(encoding="utf-8"))
         leftovers = [p.name for p in converted.iterdir() if p.name.startswith(".pc_a-old")]
         self.assertEqual([], leftovers)
 
@@ -282,9 +270,7 @@ class PublishConvertedTest(unittest.TestCase):
 
         self.assertEqual(
             "old",
-            (self.root / "converted" / "pc_a" / "metadata.json").read_text(
-                encoding="utf-8"
-            ),
+            (self.root / "converted" / "pc_a" / "metadata.json").read_text(encoding="utf-8"),
         )
 
 
@@ -312,9 +298,7 @@ class RealConverterFlowTest(unittest.TestCase):
         job = self._wait_for_job(client, job_id)
 
         self.assertEqual("succeeded", job["state"], job)
-        self.assertTrue(
-            (self.root / "converted" / point_cloud_id / "metadata.json").is_file()
-        )
+        self.assertTrue((self.root / "converted" / point_cloud_id / "metadata.json").is_file())
 
 
 if __name__ == "__main__":

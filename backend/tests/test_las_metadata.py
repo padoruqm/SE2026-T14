@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import unittest
 
+from las_fixtures import Vlr, build_las, geotiff_key_directory
+from wkt_fixtures import AUTZEN_CLASSIFIED_WKT, AUTZEN_TRIM_WKT
+
 from app.core.errors import InvalidPointCloudError
 from app.services.las_metadata import (
     HEADER_PROBE_BYTES,
@@ -9,8 +12,6 @@ from app.services.las_metadata import (
     parse_las_metadata,
     required_head_length,
 )
-from las_fixtures import Vlr, build_las, geotiff_key_directory
-from wkt_fixtures import AUTZEN_CLASSIFIED_WKT, AUTZEN_TRIM_WKT
 
 PROJECTION = "LASF_Projection"
 
@@ -161,10 +162,7 @@ class CrsFromWktTest(unittest.TestCase):
 
     def test_brackets_inside_names_do_not_confuse_it(self) -> None:
         # WKT escapes a quote by doubling it.
-        wkt = (
-            'PROJCS["a ""quoted"" [name], AUTHORITY[""EPSG"",""1""]",'
-            'AUTHORITY["EPSG","32648"]]'
-        )
+        wkt = 'PROJCS["a ""quoted"" [name], AUTHORITY[""EPSG"",""1""]",AUTHORITY["EPSG","32648"]]'
         self.assertEqual("EPSG:32648", _crs_of(wkt))
 
     def test_malformed_wkt_has_no_code(self) -> None:
@@ -186,9 +184,7 @@ class RequiredHeadLengthTest(unittest.TestCase):
         las = bytearray(build_las())
         las[96:100] = (50 * 1024 * 1024).to_bytes(4, "little")
 
-        self.assertEqual(
-            MAX_VLR_PROBE_BYTES, required_head_length(bytes(las[:HEADER_PROBE_BYTES]))
-        )
+        self.assertEqual(MAX_VLR_PROBE_BYTES, required_head_length(bytes(las[:HEADER_PROBE_BYTES])))
 
     def test_rejects_an_implausible_header_size(self) -> None:
         las = bytearray(build_las())

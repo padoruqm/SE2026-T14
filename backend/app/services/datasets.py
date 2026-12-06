@@ -101,9 +101,7 @@ def _from_record(record: Mapping[str, Any]) -> tuple[str, LasMetadata, str | Non
 
 
 class DatasetService:
-    def __init__(
-        self, storage: LocalDatasetStorage, job_store: JobStore | None = None
-    ) -> None:
+    def __init__(self, storage: LocalDatasetStorage, job_store: JobStore | None = None) -> None:
         self._storage = storage
         self._job_store = job_store
 
@@ -149,9 +147,7 @@ class DatasetService:
                 logger.warning("Skipping damaged dataset record %s", dataset_id)
                 continue
             created_at = record.get("created_at")
-            entries.append(
-                (created_at if isinstance(created_at, str) else "", dataset_id, dataset)
-            )
+            entries.append((created_at if isinstance(created_at, str) else "", dataset_id, dataset))
         entries.sort(key=lambda entry: entry[:2], reverse=True)
         return [dataset for _, _, dataset in entries]
 
@@ -211,9 +207,7 @@ class DatasetService:
         try:
             if source_file is not None:
                 self._storage.store_file(dataset_id, source_file)
-            self._storage.write_record(
-                dataset_id, _to_record(safe_filename, metadata, source_id)
-            )
+            self._storage.write_record(dataset_id, _to_record(safe_filename, metadata, source_id))
         except BaseException:
             self._storage.discard_converted(dataset_id)
             self._storage.discard_upload(dataset_id)
@@ -237,9 +231,7 @@ class DatasetService:
             return "failed"
         return "uploaded"
 
-    async def store_upload(
-        self, filename: str, chunks: AsyncIterator[bytes]
-    ) -> StoredDataset:
+    async def store_upload(self, filename: str, chunks: AsyncIterator[bytes]) -> StoredDataset:
         safe_filename = sanitize_filename(filename)
         suffix = PurePosixPath(safe_filename).suffix.lower()
         if suffix not in ALLOWED_SUFFIXES:
@@ -255,9 +247,7 @@ class DatasetService:
         if inspector.metadata is None:
             raise InvalidPointCloudError()
         try:
-            self._storage.write_record(
-                dataset_id, _to_record(safe_filename, inspector.metadata)
-            )
+            self._storage.write_record(dataset_id, _to_record(safe_filename, inspector.metadata))
         except BaseException:
             self._storage.discard_upload(dataset_id)
             raise

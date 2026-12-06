@@ -25,7 +25,7 @@ class LockResponse(BaseModel):
     expiresAt: str
 
     @classmethod
-    def from_lock(cls, lock: Lock) -> "LockResponse":
+    def from_lock(cls, lock: Lock) -> LockResponse:
         return cls(heldBy=lock.held_by, expiresAt=to_iso(lock.expires_at))
 
 
@@ -41,7 +41,7 @@ class ProjectResponse(BaseModel):
     lock: LockResponse | None
 
     @classmethod
-    def from_project(cls, project: Project) -> "ProjectResponse":
+    def from_project(cls, project: Project) -> ProjectResponse:
         return cls(
             id=project.id,
             name=project.name,

@@ -175,10 +175,7 @@ class PotreeConverterProcessorTest(unittest.TestCase):
 
         def complete_conversion(command, **kwargs):
             Path(command[3], "metadata.json").write_text("{}", encoding="utf-8")
-            return FakeProcess(
-                "starting conversion\n"
-                "[100.0%, 2.0s], [indexing: 100.0%]\n"
-            )
+            return FakeProcess("starting conversion\n[100.0%, 2.0s], [indexing: 100.0%]\n")
 
         with patch(
             "app.processing.potree_converter.subprocess.Popen",
@@ -202,9 +199,7 @@ class PotreeConverterProcessorTest(unittest.TestCase):
                 path.write_bytes(b"LASF")
 
                 with self.assertRaises(ProcessingInputError):
-                    self.processor.execute(
-                        ProcessingContext(path, self.output_directory), {}
-                    )
+                    self.processor.execute(ProcessingContext(path, self.output_directory), {})
 
     def test_accepts_laz_input(self) -> None:
         laz_path = self.root / "sample.LAZ"
@@ -226,9 +221,7 @@ class PotreeConverterProcessorTest(unittest.TestCase):
         missing_path = self.root / "missing.las"
 
         with self.assertRaises(ProcessingInputError):
-            self.processor.execute(
-                ProcessingContext(missing_path, self.output_directory), {}
-            )
+            self.processor.execute(ProcessingContext(missing_path, self.output_directory), {})
 
     def test_rejects_existing_output_directory(self) -> None:
         self.output_directory.mkdir()
@@ -282,9 +275,7 @@ class PotreeConverterProcessorTest(unittest.TestCase):
 
         self.assertFalse(self.output_directory.exists())
 
-    @unittest.skipUnless(
-        shutil.which("PotreeConverter"), "PotreeConverter is not installed"
-    )
+    @unittest.skipUnless(shutil.which("PotreeConverter"), "PotreeConverter is not installed")
     def test_converts_a_minimal_las_fixture(self) -> None:
         _write_las_fixture(self.input_path)
 

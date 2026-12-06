@@ -63,9 +63,7 @@ def _detail_response(found: StoredDataset) -> PointCloudDetailResponse:
         status=found.status,
         metadata=_metadata_response(found.metadata),
         viewerUrl=(
-            f"/api/pointcloud/{found.id}/viewer/metadata.json"
-            if found.status == "ready"
-            else None
+            f"/api/pointcloud/{found.id}/viewer/metadata.json" if found.status == "ready" else None
         ),
         sourceId=found.source_id,
     )
@@ -125,11 +123,7 @@ _DOWNLOAD_RESPONSES: dict[int | str, dict[str, Any]] = {
                 "schema": {"type": "string"},
             }
         },
-        "content": {
-            "application/octet-stream": {
-                "schema": {"type": "string", "format": "binary"}
-            }
-        },
+        "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
     },
     404: {"model": ErrorResponse, "description": "Point cloud not found"},
     409: {"model": ErrorResponse, "description": "Point cloud is not ready"},
@@ -148,9 +142,7 @@ async def list_point_clouds(request: Request) -> list[PointCloudDetailResponse]:
     response_model=PointCloudDetailResponse,
     responses=_POINT_CLOUD_ERRORS,
 )
-async def get_point_cloud(
-    point_cloud_id: str, request: Request
-) -> PointCloudDetailResponse:
+async def get_point_cloud(point_cloud_id: str, request: Request) -> PointCloudDetailResponse:
     return _detail_response(_service(request).get(point_cloud_id))
 
 

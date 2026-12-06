@@ -23,9 +23,7 @@ class OpenApiContractTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.spec = yaml.safe_load(SPEC_PATH.read_text(encoding="utf-8"))
         cls.temporary_directory = tempfile.TemporaryDirectory()
-        settings = Settings(
-            storage_root=Path(cls.temporary_directory.name), max_upload_bytes=1024
-        )
+        settings = Settings(storage_root=Path(cls.temporary_directory.name), max_upload_bytes=1024)
         app = create_app(settings)
         cls.implemented = app.openapi()
 
@@ -63,9 +61,9 @@ class OpenApiContractTest(unittest.TestCase):
 
     def test_point_cloud_detail_route_matches_the_contract(self) -> None:
         contract = self.spec["paths"]["/api/pointcloud/{id}"]["get"]["responses"]
-        implemented = self.implemented["paths"]["/api/pointcloud/{point_cloud_id}"][
-            "get"
-        ]["responses"]
+        implemented = self.implemented["paths"]["/api/pointcloud/{point_cloud_id}"]["get"][
+            "responses"
+        ]
 
         for status in ("200", "404", "410"):
             self.assertIn(status, contract)
@@ -79,22 +77,20 @@ class OpenApiContractTest(unittest.TestCase):
         self.assertIn("200", implemented["responses"])
         self.assertEqual(
             "#/components/schemas/PointCloudDetail",
-            contract["responses"]["200"]["content"]["application/json"]["schema"][
-                "items"
-            ]["$ref"],
+            contract["responses"]["200"]["content"]["application/json"]["schema"]["items"]["$ref"],
         )
         self.assertEqual(
             "#/components/schemas/PointCloudDetailResponse",
-            implemented["responses"]["200"]["content"]["application/json"]["schema"][
-                "items"
-            ]["$ref"],
+            implemented["responses"]["200"]["content"]["application/json"]["schema"]["items"][
+                "$ref"
+            ],
         )
 
     def test_delete_route_matches_the_contract(self) -> None:
         contract = self.spec["paths"]["/api/pointcloud/{id}"]["delete"]["responses"]
-        implemented = self.implemented["paths"]["/api/pointcloud/{point_cloud_id}"][
-            "delete"
-        ]["responses"]
+        implemented = self.implemented["paths"]["/api/pointcloud/{point_cloud_id}"]["delete"][
+            "responses"
+        ]
 
         for status in ("204", "404", "409"):
             self.assertIn(status, contract)
@@ -103,9 +99,7 @@ class OpenApiContractTest(unittest.TestCase):
 
     def test_download_route_matches_the_binary_contract(self) -> None:
         contract = self.spec["paths"]["/api/pointcloud/{id}/download"]["get"]
-        implemented = self.implemented["paths"][
-            "/api/pointcloud/{point_cloud_id}/download"
-        ]["get"]
+        implemented = self.implemented["paths"]["/api/pointcloud/{point_cloud_id}/download"]["get"]
 
         for status in ("200", "404", "409", "410", "500"):
             self.assertIn(status, contract["responses"])
@@ -124,25 +118,23 @@ class OpenApiContractTest(unittest.TestCase):
         contract = _properties(schemas["PointCloud"]) | _properties(
             schemas["PointCloudDetail"]["allOf"][1]
         )
-        implemented = self.implemented["components"]["schemas"][
-            "PointCloudDetailResponse"
-        ]
+        implemented = self.implemented["components"]["schemas"]["PointCloudDetailResponse"]
 
         self.assertEqual(contract, _properties(implemented))
 
     def test_point_cloud_statuses_match_the_contract(self) -> None:
         contract = self.spec["components"]["schemas"]["PointCloudStatus"]["enum"]
-        implemented = self.implemented["components"]["schemas"][
-            "PointCloudDetailResponse"
-        ]["properties"]["status"]["enum"]
+        implemented = self.implemented["components"]["schemas"]["PointCloudDetailResponse"][
+            "properties"
+        ]["status"]["enum"]
 
         self.assertEqual(contract, implemented)
 
     def test_crop_route_matches_the_contract(self) -> None:
         contract = self.spec["paths"]["/api/pointcloud/{id}/crop"]["post"]["responses"]
-        implemented = self.implemented["paths"]["/api/pointcloud/{point_cloud_id}/crop"][
-            "post"
-        ]["responses"]
+        implemented = self.implemented["paths"]["/api/pointcloud/{point_cloud_id}/crop"]["post"][
+            "responses"
+        ]
 
         for status in ("202", "404", "409", "410", "422"):
             self.assertIn(status, contract)
@@ -179,9 +171,7 @@ class OpenApiContractTest(unittest.TestCase):
 
         self.assertEqual(_properties(contract), _properties(implemented))
         contract_metadata = self.spec["components"]["schemas"]["PointCloudMetadata"]
-        implemented_metadata = self.implemented["components"]["schemas"][
-            "PointCloudMetadata"
-        ]
+        implemented_metadata = self.implemented["components"]["schemas"]["PointCloudMetadata"]
         self.assertEqual(_properties(contract_metadata), _properties(implemented_metadata))
         self.assertEqual(
             _properties(self.spec["components"]["schemas"]["Bounds"]),
@@ -193,9 +183,7 @@ class OpenApiContractTest(unittest.TestCase):
         implemented = self.implemented["components"]["schemas"]
 
         self.assertEqual({"error"}, set(contract))
-        self.assertEqual(
-            _properties(contract["error"]), _properties(implemented["ErrorBody"])
-        )
+        self.assertEqual(_properties(contract["error"]), _properties(implemented["ErrorBody"]))
 
     def test_every_backend_error_code_is_in_the_contract(self) -> None:
         documented = set(self.spec["components"]["schemas"]["ErrorCode"]["enum"])

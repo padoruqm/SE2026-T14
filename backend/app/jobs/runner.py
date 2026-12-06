@@ -84,21 +84,15 @@ class ConvertJobRunner:
                     output_directory=staging / "result",
                     progress_callback=report_progress,
                 )
-                result = await loop.run_in_executor(
-                    None, self._processor.execute, context, {}
-                )
-                self._storage.publish_converted(
-                    job.point_cloud_id, result.output_directory
-                )
+                result = await loop.run_in_executor(None, self._processor.execute, context, {})
+                self._storage.publish_converted(job.point_cloud_id, result.output_directory)
             except ProcessingInputError as exc:
                 logger.warning(
                     "Conversion job rejected its input: %s",
                     exc,
                     extra=self._log_context(job),
                 )
-                self._fail(
-                    job, "INVALID_POINT_CLOUD", "The point cloud could not be converted"
-                )
+                self._fail(job, "INVALID_POINT_CLOUD", "The point cloud could not be converted")
             except _PROCESSOR_FAILURES as exc:
                 logger.error(
                     "Conversion job processor failed: %s (exit code %s)\n%s",

@@ -4,14 +4,14 @@ import tempfile
 import unittest
 from collections.abc import AsyncIterator
 from pathlib import Path
-
 from unittest.mock import patch
+
+from las_fixtures import Vlr, build_las, geotiff_key_directory
 
 from app.core.errors import InvalidPointCloudError, NotFoundError
 from app.jobs.store import JobError, JobState, JobStore
 from app.services.datasets import DatasetService
 from app.storage.local import LocalDatasetStorage
-from las_fixtures import Vlr, build_las, geotiff_key_directory
 
 
 async def _chunked(data: bytes, size: int) -> AsyncIterator[bytes]:
@@ -87,16 +87,22 @@ class DatasetServiceLookupTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stored.id, found.id)
         self.assertEqual("survey.laz", found.filename)
         self.assertEqual(9, found.metadata.point_count)
-        self.assertEqual((1.0, 2.0, 3.0), (
-            found.metadata.bounds.minX,
-            found.metadata.bounds.minY,
-            found.metadata.bounds.minZ,
-        ))
-        self.assertEqual((4.0, 5.0, 6.0), (
-            found.metadata.bounds.maxX,
-            found.metadata.bounds.maxY,
-            found.metadata.bounds.maxZ,
-        ))
+        self.assertEqual(
+            (1.0, 2.0, 3.0),
+            (
+                found.metadata.bounds.minX,
+                found.metadata.bounds.minY,
+                found.metadata.bounds.minZ,
+            ),
+        )
+        self.assertEqual(
+            (4.0, 5.0, 6.0),
+            (
+                found.metadata.bounds.maxX,
+                found.metadata.bounds.maxY,
+                found.metadata.bounds.maxZ,
+            ),
+        )
         self.assertEqual("EPSG:32648", found.metadata.crs)
 
     async def test_get_survives_a_new_service_instance(self) -> None:

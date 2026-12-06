@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from las_fixtures import build_las
 
 from app.core.config import Settings
 from app.jobs.store import JobState
 from app.main import create_app
 from app.services.las_metadata import LasBounds, LasMetadata
-from las_fixtures import build_las
 
 CROPPED = LasMetadata(
     point_count=10,
@@ -33,9 +33,7 @@ class DatasetListDeleteTest(unittest.TestCase):
         self.job_store = self.client.app.state.job_store
 
     def _upload(self, filename: str = "survey.las") -> str:
-        response = self.client.post(
-            "/api/upload", files={"file": (filename, build_las())}
-        )
+        response = self.client.post("/api/upload", files={"file": (filename, build_las())})
         self.assertEqual(201, response.status_code)
         return response.json()["id"]
 
@@ -74,9 +72,7 @@ class DatasetListDeleteTest(unittest.TestCase):
         listed = response.json()
         self.assertEqual([result, second, first], [item["id"] for item in listed])
         for item in listed:
-            self.assertEqual(
-                item, self.client.get(f"/api/pointcloud/{item['id']}").json()
-            )
+            self.assertEqual(item, self.client.get(f"/api/pointcloud/{item['id']}").json())
         self.assertEqual("first.las", listed[2]["filename"])
         self.assertEqual("uploaded", listed[2]["status"])
         self.assertEqual(second, listed[0]["sourceId"])
@@ -97,9 +93,7 @@ class DatasetListDeleteTest(unittest.TestCase):
 
     def test_a_damaged_record_does_not_hide_the_others(self) -> None:
         good = self._upload()
-        (self.root / "metadata" / "pc_damaged.json").write_text(
-            "{not json", encoding="utf-8"
-        )
+        (self.root / "metadata" / "pc_damaged.json").write_text("{not json", encoding="utf-8")
 
         listed = self.client.get("/api/pointcloud").json()
 
@@ -126,9 +120,7 @@ class DatasetListDeleteTest(unittest.TestCase):
         self.assertFalse(self.storage.has_converted(dataset_id))
         self.assertIsNone(self.storage.read_record(dataset_id))
         self.assertEqual([], sorted(self.root.rglob(f"*{dataset_id}*")))
-        self._assert_error(
-            self.client.get(f"/api/pointcloud/{dataset_id}"), 404, "NOT_FOUND"
-        )
+        self._assert_error(self.client.get(f"/api/pointcloud/{dataset_id}"), 404, "NOT_FOUND")
         self.assertEqual([], self.client.get("/api/pointcloud").json())
 
     def test_delete_leaves_other_point_clouds_alone(self) -> None:
@@ -145,14 +137,10 @@ class DatasetListDeleteTest(unittest.TestCase):
         dataset_id = self._upload()
         self.client.delete(f"/api/pointcloud/{dataset_id}")
 
-        self._assert_error(
-            self.client.delete(f"/api/pointcloud/{dataset_id}"), 404, "NOT_FOUND"
-        )
+        self._assert_error(self.client.delete(f"/api/pointcloud/{dataset_id}"), 404, "NOT_FOUND")
 
     def test_deleting_an_unknown_id_reports_not_found(self) -> None:
-        self._assert_error(
-            self.client.delete("/api/pointcloud/pc_unknown"), 404, "NOT_FOUND"
-        )
+        self._assert_error(self.client.delete("/api/pointcloud/pc_unknown"), 404, "NOT_FOUND")
 
     def test_delete_is_refused_while_a_job_is_queued_or_running(self) -> None:
         for job_type in ("convert", "crop"):
@@ -200,9 +188,7 @@ class DatasetListDeleteTest(unittest.TestCase):
         self.assertEqual(
             [result_id], [item["id"] for item in self.client.get("/api/pointcloud").json()]
         )
-        self._assert_error(
-            self.client.get(f"/api/pointcloud/{source_id}"), 404, "NOT_FOUND"
-        )
+        self._assert_error(self.client.get(f"/api/pointcloud/{source_id}"), 404, "NOT_FOUND")
 
     def test_delete_with_an_unsafe_id_touches_nothing_outside_the_store(self) -> None:
         dataset_id = self._upload()
