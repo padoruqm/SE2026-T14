@@ -35,10 +35,10 @@ jobs:
           ruff format --check .
       - name: Start MinIO for S3 tests
         run: |
+          minio_image="$(grep -o 'cgr.dev/chainguard/minio@sha256:[0-9a-f]*' ../compose.yaml)"
           docker run -d --name minio -p 127.0.0.1:9000:9000 --tmpfs /data:uid=65532 \
             -e MINIO_ROOT_USER=ci-user -e MINIO_ROOT_PASSWORD=ci-secret-key \
-            cgr.dev/chainguard/minio@sha256:8cde9032435b9e5c99e2b19a72307e42ee733c8f7e00c918752a146564acae0e \
-            server /data
+            "$minio_image" server /data
           if ! curl -sf --retry 30 --retry-delay 1 --retry-all-errors \
               http://127.0.0.1:9000/minio/health/live; then
             docker logs minio
