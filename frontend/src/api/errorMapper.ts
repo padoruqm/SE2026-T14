@@ -99,6 +99,7 @@ const BY_CODE: Record<ErrorCode, MappedError> = {
     message: 'You no longer hold the lock on this project.',
     retryable: false,
   },
+  OBJECT_STORE_UNAVAILABLE: NETWORK,
   INTERNAL_ERROR: UNEXPECTED,
 }
 

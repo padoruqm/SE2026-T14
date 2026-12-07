@@ -20,6 +20,7 @@ describe('mapError', () => {
     ['NOT_FOUND', 'notFound', false],
     ['GONE', 'notFound', false],
     ['METHOD_NOT_ALLOWED', 'unexpected', true],
+    ['OBJECT_STORE_UNAVAILABLE', 'network', true],
     ['INTERNAL_ERROR', 'unexpected', true],
   ])('maps %s to %s (retryable: %s)', (code, kind, retryable) => {
     const mapped = mapError(apiError(code))
