@@ -467,26 +467,31 @@ export async function mountPotreeViewer(
     viewer.controls?.stop?.()
   }
 
-  Potree.loadPointCloud(pointCloudUrl).then(({ pointcloud }) => {
-    if (disposed) return
-    loaded = pointcloud as PotreePointCloud
-    const { elevationRange } = loaded.material
-    elevationBounds = elevationRange ? [elevationRange[0], elevationRange[1]] : null
-    const { attributes } = loaded.getAttributes()
-    bounds = cloudBounds(attributes)
-    applyMaterial()
-    viewer.scene.addPointCloud(pointcloud)
-    // Adding a cloud makes Potree choose a move speed from its size, far too fast to fly
-    // through a site: crossing its diagonal takes about 20 s, until the person changes it.
-    if (settings.moveSpeed !== null) viewer.setMoveSpeed(settings.moveSpeed)
-    else if (bounds) {
-      const size = Math.hypot(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y)
-      viewer.setMoveSpeed(Math.max(1, Math.round(size / 20)))
-    }
-    if (options.camera) setCamera(options.camera)
-    else fitView(DEFAULT_VIEW_ANGLES)
-    onLoad?.(attributes.map(attributeInfo))
-  })
+  Potree.loadPointCloud(pointCloudUrl)
+    .then(({ pointcloud }) => {
+      if (disposed) return
+      loaded = pointcloud as PotreePointCloud
+      const { elevationRange } = loaded.material
+      elevationBounds = elevationRange ? [elevationRange[0], elevationRange[1]] : null
+      const { attributes } = loaded.getAttributes()
+      bounds = cloudBounds(attributes)
+      applyMaterial()
+      viewer.scene.addPointCloud(pointcloud)
+      // Adding a cloud makes Potree choose a move speed from its size, far too fast to fly
+      // through a site: crossing its diagonal takes about 20 s, until the person changes it.
+      if (settings.moveSpeed !== null) viewer.setMoveSpeed(settings.moveSpeed)
+      else if (bounds) {
+        const size = Math.hypot(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y)
+        viewer.setMoveSpeed(Math.max(1, Math.round(size / 20)))
+      }
+      if (options.camera) setCamera(options.camera)
+      else fitView(DEFAULT_VIEW_ANGLES)
+      onLoad?.(attributes.map(attributeInfo))
+    })
+    .catch((error: unknown) => {
+      // The handle is returned before the cloud loads, so the caller learns of a failure here.
+      if (!disposed) options.onLoadError?.(error)
+    })
 
   return {
     raw: viewer,

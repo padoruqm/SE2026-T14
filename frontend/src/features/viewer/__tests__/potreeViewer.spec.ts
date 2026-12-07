@@ -39,19 +39,25 @@ function fakePotree() {
   }
   type Loaded = { pointcloud: unknown }
   let resolveLoad: (value: Loaded) => void = () => {}
+  let rejectLoad: (error: unknown) => void = () => {}
   const potree = {
     Viewer: vi.fn<(element: HTMLElement) => typeof viewer>(function (element) {
       element.append(document.createElement('canvas'))
       return viewer
     }),
     loadPointCloud: vi.fn<(url: string) => Promise<Loaded>>(
-      () => new Promise((resolve) => (resolveLoad = resolve)),
+      () =>
+        new Promise((resolve, reject) => {
+          resolveLoad = resolve
+          rejectLoad = reject
+        }),
     ),
   }
   return {
     potree: potree as unknown as PotreeGlobal,
     viewer,
     loaded: (pointcloud: unknown) => resolveLoad({ pointcloud }),
+    failed: (error: unknown) => rejectLoad(error),
   }
 }
 
@@ -119,6 +125,41 @@ describe('mountPotreeViewer', () => {
     await flushPromises()
 
     expect(onLoad).not.toHaveBeenCalled()
+  })
+
+  it('reports a point cloud that fails to load instead of dropping the error', async () => {
+    const { potree, viewer, failed } = fakePotree()
+    const onLoad = vi.fn<(attributes: PointAttributeInfo[]) => void>()
+    const onLoadError = vi.fn<(error: unknown) => void>()
+    const error = new Error('404')
+
+    await mountPotreeViewer(document.createElement('div'), '/cloud.json', potree, onLoad, {
+      onLoadError,
+    })
+    failed(error)
+    await flushPromises()
+
+    expect(onLoadError).toHaveBeenCalledExactlyOnceWith(error)
+    expect(onLoad).not.toHaveBeenCalled()
+    expect(viewer.scene.addPointCloud).not.toHaveBeenCalled()
+  })
+
+  it('does not report a load failure after dispose', async () => {
+    const { potree, failed } = fakePotree()
+    const onLoadError = vi.fn<(error: unknown) => void>()
+    const handle = await mountPotreeViewer(
+      document.createElement('div'),
+      '/cloud.json',
+      potree,
+      undefined,
+      { onLoadError },
+    )
+
+    handle.dispose()
+    failed(new Error('404'))
+    await flushPromises()
+
+    expect(onLoadError).not.toHaveBeenCalled()
   })
 
   it('stops rendering, releases the WebGL context and empties the element on dispose', async () => {

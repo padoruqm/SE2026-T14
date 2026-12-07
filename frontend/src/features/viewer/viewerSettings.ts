@@ -46,6 +46,8 @@ export interface MountOptions {
   settings?: Partial<ViewerSettings>
   /** Where the camera starts; the view is fitted to the cloud when missing. */
   camera?: CameraState | null
+  /** Called when the point cloud fails to load (or to be added), unless disposed first. */
+  onLoadError?: (error: unknown) => void
 }
 
 /** Smallest first: the - and = hotkeys step through them. */

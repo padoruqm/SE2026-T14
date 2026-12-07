@@ -53,6 +53,47 @@ describe('ViewerCanvas', () => {
     expect(loaded.setPointSize).toHaveBeenCalledWith(2)
   })
 
+  it('shows an error and closes the viewer when the point cloud fails to load after mounting', async () => {
+    const loaded = handle()
+    let onLoadError: ((error: unknown) => void) | undefined
+    vi.mocked(mountPotreeViewer).mockImplementation(
+      async (_element, _url, _potree, _onLoad, options) => {
+        onLoadError = options?.onLoadError
+        return loaded as unknown as PotreeViewerHandle
+      },
+    )
+
+    const wrapper = mountCanvas()
+    await flushPromises()
+    expect(wrapper.emitted('ready')).toHaveLength(1)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+
+    onLoadError?.(new Error('404'))
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not be loaded')
+    expect(loaded.dispose).toHaveBeenCalledOnce()
+    wrapper.unmount()
+    expect(loaded.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('shows an error when the point cloud fails before mounting finishes', async () => {
+    const loaded = handle()
+    vi.mocked(mountPotreeViewer).mockImplementation(
+      async (_element, _url, _potree, _onLoad, options) => {
+        options?.onLoadError?.(new Error('404'))
+        return loaded as unknown as PotreeViewerHandle
+      },
+    )
+
+    const wrapper = mountCanvas()
+    await flushPromises()
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('could not be loaded')
+    expect(wrapper.emitted('ready')).toBeUndefined()
+    expect(loaded.dispose).toHaveBeenCalledOnce()
+  })
+
   it('disposes the viewer on unmount', async () => {
     const loaded = handle()
     vi.mocked(mountPotreeViewer).mockResolvedValue(loaded as unknown as PotreeViewerHandle)

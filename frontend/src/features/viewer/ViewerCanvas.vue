@@ -78,10 +78,21 @@ function closeViewer(): void {
   handle = null
 }
 
+const LOAD_ERROR = 'The 3D viewer could not be loaded.'
+
 async function load(): Promise<void> {
   const current = ++attempt
+  let failed = false
   error.value = null
   closeViewer()
+  // The cloud loads after the viewer is mounted; a failure then closes the viewer as well.
+  function onLoadError(): void {
+    if (current !== attempt || unmounted) return
+    failed = true
+    handle?.dispose()
+    handle = null
+    error.value = LOAD_ERROR
+  }
   try {
     const mounted = await mountPotreeViewer(
       element.value!,
@@ -94,9 +105,9 @@ async function load(): Promise<void> {
           if (current === attempt && !unmounted) emit('classCounts', counts)
         })
       },
-      { settings: props.settings, camera: props.camera },
+      { settings: props.settings, camera: props.camera, onLoadError },
     )
-    if (unmounted || current !== attempt) return mounted.dispose()
+    if (unmounted || current !== attempt || failed) return mounted.dispose()
     handle = mounted
     handle.setPointSize(props.pointSize)
     handle.setColorMode(props.colorMode)
@@ -104,7 +115,7 @@ async function load(): Promise<void> {
     if (props.classVisibility) handle.setClassVisibility(props.classVisibility)
     emit('ready', mounted)
   } catch {
-    if (current === attempt) error.value = 'The 3D viewer could not be loaded.'
+    if (current === attempt) error.value = LOAD_ERROR
   }
 }
 
