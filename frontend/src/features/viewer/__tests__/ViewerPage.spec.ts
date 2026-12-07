@@ -136,6 +136,52 @@ describe('ViewerPage states', () => {
   })
 })
 
+describe('ViewerPage point budget', () => {
+  /** A touch screen as the main pointer, reporting `memoryGb` (undefined: not reported). */
+  function touchDevice(memoryGb: number | undefined) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn<(query: string) => Partial<MediaQueryList>>((query) => ({
+        matches: query === '(pointer: coarse)',
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    )
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true })
+    Object.defineProperty(navigator, 'deviceMemory', { value: memoryGb, configurable: true })
+  }
+
+  async function startingBudget() {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(200, pointCloud())))
+    await mountPage()
+    return vi.mocked(mountPotreeViewer).mock.calls[0]![4]?.settings?.pointBudget
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'maxTouchPoints')
+    Reflect.deleteProperty(navigator, 'deviceMemory')
+  })
+
+  it('starts a low-memory touch device on the light budget', async () => {
+    touchDevice(4)
+
+    expect(await startingBudget()).toBe(300_000)
+  })
+
+  it('keeps the standard budget when the device does not report its memory', async () => {
+    touchDevice(undefined)
+
+    expect(await startingBudget()).toBe(1_000_000)
+  })
+
+  it('keeps the standard budget on a touch device with more than 4 GB', async () => {
+    touchDevice(8)
+
+    expect(await startingBudget()).toBe(1_000_000)
+  })
+})
+
 describe('ViewerPage color mode', () => {
   const noColour = [
     { name: 'rgba', min: [0, 0, 0], max: [0, 0, 0] },

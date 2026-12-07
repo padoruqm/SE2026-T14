@@ -42,6 +42,7 @@ import {
   type ColorMode,
   type PointAttributeInfo,
 } from './colorModes'
+import { LIGHT_POINT_BUDGET, lightBudgetReason, readDevice } from './deviceProfile'
 import type { PotreeViewerHandle } from './potreeViewer'
 import { useSceneBackground } from './sceneBackground'
 import { usePointCloudMetadata } from './usePointCloudMetadata'
@@ -71,8 +72,10 @@ const unavailableColorModes = computed(() =>
   pointAttributes.value ? disabledColorModes(pointAttributes.value) : [],
 )
 const canvas = useTemplateRef('canvas')
+// A touch device reporting 4 GB of memory or less starts on the light budget; where memory
+// is not reported the standard one is kept. Either can be changed in the toolbar.
 const settings = reactive<{ pointBudget: number; colorRamp: ColorRamp }>({
-  pointBudget: STANDARD_POINT_BUDGET,
+  pointBudget: lightBudgetReason(readDevice()) ? LIGHT_POINT_BUDGET : STANDARD_POINT_BUDGET,
   colorRamp: DEFAULT_COLOR_RAMP,
 })
 const { background, set: setBackground } = useSceneBackground()
