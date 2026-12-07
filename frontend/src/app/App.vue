@@ -5,13 +5,16 @@ import { UserMenu } from '@/features/auth'
 import AppLogo from '@/shared/AppLogo.vue'
 
 // Add the Library link here once that page exists.
-const links = [{ to: '/upload', label: 'Upload' }]
+const links = [
+  { to: '/', label: 'Map' },
+  { to: '/upload', label: 'Upload' },
+]
 </script>
 
 <template>
   <div class="app-shell">
     <header class="app-bar">
-      <RouterLink to="/upload" class="app-title">
+      <RouterLink to="/" class="app-title">
         <AppLogo :size="22" />
         Point Cloud Explorer
       </RouterLink>
@@ -82,7 +85,8 @@ const links = [{ to: '/upload', label: 'Upload' }]
   text-decoration: none;
 }
 
-.app-link.router-link-active {
+.app-link.router-link-exact-active,
+.app-link.router-link-active:not([href='/']) {
   background: var(--color-surface-raised);
   color: var(--color-text);
 }

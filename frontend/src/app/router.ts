@@ -5,7 +5,7 @@ import { UploadPage } from '@/features/upload'
 import ViewerPage from '@/features/viewer/ViewerPage.vue'
 
 export const routes: RouteRecordRaw[] = [
-  { path: '/', redirect: '/upload' },
+  { path: '/', name: 'map', component: () => import('@/features/home/MapHome.vue') },
   { path: '/login', name: 'login', component: LoginPage, meta: { public: true } },
   { path: '/upload', name: 'upload', component: UploadPage },
   { path: '/viewer/:id', name: 'viewer', component: ViewerPage, props: true },
