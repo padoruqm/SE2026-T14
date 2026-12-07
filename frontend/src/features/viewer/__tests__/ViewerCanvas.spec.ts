@@ -16,6 +16,7 @@ function handle() {
     setColorMode: vi.fn<(mode: 'rgb' | 'elevation' | 'intensity') => void>(),
     setBackground: vi.fn<(background: string) => void>(),
     setClassVisibility: vi.fn<(visibility: unknown) => void>(),
+    getCamera: vi.fn<() => null>(() => null),
   }
 }
 
@@ -63,7 +64,10 @@ describe('ViewerCanvas', () => {
       },
     )
 
-    const wrapper = mountCanvas()
+    // With settings, as on the viewer page, so the close is announced with `release`.
+    const wrapper = mount(ViewerCanvas, {
+      props: { url: '/m.json', pointSize: 2, colorMode: 'rgb', settings: {} },
+    })
     await flushPromises()
     expect(wrapper.emitted('ready')).toHaveLength(1)
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
@@ -72,6 +76,7 @@ describe('ViewerCanvas', () => {
     await flushPromises()
 
     expect(wrapper.get('[role="alert"]').text()).toContain('could not be loaded')
+    expect(wrapper.emitted('release')).toEqual([[null]])
     expect(loaded.dispose).toHaveBeenCalledOnce()
     wrapper.unmount()
     expect(loaded.dispose).toHaveBeenCalledOnce()

@@ -85,12 +85,12 @@ async function load(): Promise<void> {
   let failed = false
   error.value = null
   closeViewer()
-  // The cloud loads after the viewer is mounted; a failure then closes the viewer as well.
+  // The cloud loads after the viewer is mounted; a failure then closes the viewer as well,
+  // releasing it so the page drops the handle it was given with `ready`.
   function onLoadError(): void {
     if (current !== attempt || unmounted) return
     failed = true
-    handle?.dispose()
-    handle = null
+    closeViewer()
     error.value = LOAD_ERROR
   }
   try {

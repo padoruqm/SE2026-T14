@@ -267,6 +267,26 @@ describe('measuring in the viewer', () => {
     expect(page.handle.dispose).toHaveBeenCalledOnce()
   })
 
+  it('drops the viewer when the point cloud fails to load after it was ready', async () => {
+    const page = await mountPage()
+    await startMeasuring(page)
+    expect(page.handle.enableMeasure).toHaveBeenCalledOnce()
+
+    vi.mocked(mountPotreeViewer).mock.calls[0]![4]?.onLoadError?.(new Error('404'))
+    await flushPromises()
+
+    expect(page.wrapper.get('.viewer-canvas-error [role="alert"]').text()).toContain(
+      'could not be loaded',
+    )
+    expect(page.stopPicking).toHaveBeenCalledOnce()
+    expect(page.handle.dispose).toHaveBeenCalledOnce()
+    // Switching the tool off and on again must not reach the disposed viewer.
+    await button(page.wrapper, 'Stop measuring').trigger('click')
+    await flushPromises()
+    await startMeasuring(page)
+    expect(page.handle.enableMeasure).toHaveBeenCalledOnce()
+  })
+
   it('says units when the CRS is not known', async () => {
     const page = await mountPage(null)
     await startMeasuring(page)
