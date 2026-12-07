@@ -98,8 +98,7 @@ class Settings:
             raise ValueError(f"APP_STORAGE must be local or s3, got {self.storage!r}")
         if not (self.s3_endpoint and self.s3_access_key and self.s3_secret_key):
             raise ValueError(
-                "APP_STORAGE=s3 needs APP_S3_ENDPOINT, APP_S3_ACCESS_KEY "
-                "and APP_S3_SECRET_KEY"
+                "APP_STORAGE=s3 needs APP_S3_ENDPOINT, APP_S3_ACCESS_KEY and APP_S3_SECRET_KEY"
             )
         return S3ObjectStore(
             S3Settings(

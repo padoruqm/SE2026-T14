@@ -9,13 +9,13 @@ from pathlib import Path
 from unittest import mock
 
 from fastapi.testclient import TestClient
+from las_fixtures import build_las
+from object_fixtures import DirectoryObjectStore
 
 from app.core.config import Settings
 from app.main import create_app
 from app.processing import ProcessingContext, ProcessingResult
 from app.storage.local import DiskFullError, LocalDatasetStorage, RemoteFile
-from las_fixtures import build_las
-from object_fixtures import DirectoryObjectStore
 
 
 async def _chunks(data: bytes) -> AsyncIterator[bytes]:
@@ -70,12 +70,8 @@ class ObjectBackedStorageTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({}, self.objects.list(""))
 
     async def test_cache_pruning_keeps_only_recent_or_unverified_uploads(self) -> None:
-        oldest, _ = await self.storage.save(
-            "pc_old", ".las", _chunks(b"a" * 8)
-        )
-        newest, _ = await self.storage.save(
-            "pc_new", ".las", _chunks(b"b" * 8)
-        )
+        oldest, _ = await self.storage.save("pc_old", ".las", _chunks(b"a" * 8))
+        newest, _ = await self.storage.save("pc_new", ".las", _chunks(b"b" * 8))
         old_time = time.time() - 3600
         os.utime(oldest, (old_time, old_time))
         os.utime(newest, (old_time + 60, old_time + 60))

@@ -27,9 +27,7 @@ class ObjectStore(Protocol):
         """Return the object size, or None when it does not exist."""
         ...
 
-    def stream(
-        self, key: str, start: int = 0, end: int | None = None
-    ) -> Iterator[bytes]:
+    def stream(self, key: str, start: int = 0, end: int | None = None) -> Iterator[bytes]:
         """Yield bytes from `start` to `end` (inclusive; None means the object end)."""
         ...
 
@@ -124,24 +122,18 @@ class S3ObjectStore:
         from botocore.exceptions import BotoCoreError, ClientError
 
         try:
-            return int(
-                self._client.head_object(Bucket=self._bucket, Key=key)["ContentLength"]
-            )
+            return int(self._client.head_object(Bucket=self._bucket, Key=key)["ContentLength"])
         except (BotoCoreError, ClientError) as error:
             if isinstance(error, ClientError) and _missing(error):
                 return None
             raise ObjectStoreUnavailableError("Could not read from object storage") from error
 
-    def stream(
-        self, key: str, start: int = 0, end: int | None = None
-    ) -> Iterator[bytes]:
+    def stream(self, key: str, start: int = 0, end: int | None = None) -> Iterator[bytes]:
         from botocore.exceptions import BotoCoreError, ClientError
 
         byte_range = f"bytes={start}-{'' if end is None else end}"
         try:
-            body = self._client.get_object(
-                Bucket=self._bucket, Key=key, Range=byte_range
-            )["Body"]
+            body = self._client.get_object(Bucket=self._bucket, Key=key, Range=byte_range)["Body"]
         except (BotoCoreError, ClientError) as error:
             raise ObjectStoreUnavailableError("Could not read from object storage") from error
         try:

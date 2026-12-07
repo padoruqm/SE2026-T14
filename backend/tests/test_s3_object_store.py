@@ -41,9 +41,7 @@ class S3ObjectStoreStartupTest(unittest.TestCase):
 
     def test_connection_failure_has_a_bounded_retry_and_returns_503(self) -> None:
         client = mock.Mock()
-        client.head_bucket.side_effect = EndpointConnectionError(
-            endpoint_url="http://minio"
-        )
+        client.head_bucket.side_effect = EndpointConnectionError(endpoint_url="http://minio")
         with (
             mock.patch("boto3.client", return_value=client),
             mock.patch("app.storage.objects.time.sleep"),
@@ -71,9 +69,7 @@ class S3ObjectStoreTest(unittest.TestCase):
         self.store = S3ObjectStore(
             S3Settings(
                 endpoint=ENDPOINT or "",
-                bucket=os.getenv(
-                    "APP_TEST_S3_BUCKET", f"pce-test-{uuid.uuid4().hex[:12]}"
-                ),
+                bucket=os.getenv("APP_TEST_S3_BUCKET", f"pce-test-{uuid.uuid4().hex[:12]}"),
                 access_key=os.getenv("APP_TEST_S3_ACCESS_KEY", "pce"),
                 secret_key=os.getenv("APP_TEST_S3_SECRET_KEY", "pce-minio-dev"),
             )

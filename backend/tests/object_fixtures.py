@@ -34,9 +34,7 @@ class DirectoryObjectStore:
         path = self._path(key)
         return path.stat().st_size if path.is_file() else None
 
-    def stream(
-        self, key: str, start: int = 0, end: int | None = None
-    ) -> Iterator[bytes]:
+    def stream(self, key: str, start: int = 0, end: int | None = None) -> Iterator[bytes]:
         data = self._path(key).read_bytes()
         yield data[start : None if end is None else end + 1]
 
