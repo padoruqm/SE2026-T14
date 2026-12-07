@@ -10,6 +10,8 @@
   --color-border-strong: #3a4553;
   --color-text: #e6eaf0;
   --color-text-muted: #9ba7b6;
+  /* Every other row of a list. */
+  --color-row-alt: rgb(255 255 255 / 4%);
   --color-accent: #5aa9ff;
   --color-accent-hover: #7dbbff;
   --color-on-accent: #07111d;
@@ -98,6 +100,12 @@ a:hover {
 :focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+
+.leaflet-container,
+.leaflet-container *:focus,
+.leaflet-interactive:focus {
+  outline: none !important;
 }
 
 [hidden] {
@@ -244,4 +252,11 @@ progress::-moz-progress-bar {
   * {
     transition: none !important;
   }
+}
+
+/* Alternating rows in the panel lists (projects, tiles, files). */
+.items > li:nth-child(even),
+.files > li:nth-child(even),
+.striped > li:nth-child(even) {
+  background-color: var(--color-row-alt);
 }

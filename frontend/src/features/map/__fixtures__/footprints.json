@@ -1,0 +1,422 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.135968, -34.074641],
+            [151.157633, -34.074968],
+            [151.158023, -34.05694],
+            [151.136363, -34.056613],
+            [151.135968, -34.074641]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3286228",
+        "name": "PortHacking201304-LID1-C3-AHD_3286228_56_0002_0002.laz",
+        "pointCount": 6589576,
+        "sizeBytes": 24314213,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.136363, -34.056613],
+            [151.158023, -34.05694],
+            [151.158413, -34.038911],
+            [151.136757, -34.038585],
+            [151.136363, -34.056613]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3286230",
+        "name": "PortHacking201304-LID1-C3-AHD_3286230_56_0002_0002.laz",
+        "pointCount": 7924167,
+        "sizeBytes": 28152672,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.136757, -34.038585],
+            [151.158413, -34.038911],
+            [151.158803, -34.020883],
+            [151.137151, -34.020557],
+            [151.136757, -34.038585]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3286232",
+        "name": "PortHacking201304-LID1-C3-AHD_3286232_56_0002_0002.laz",
+        "pointCount": 4611063,
+        "sizeBytes": 14546539,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.137151, -34.020557],
+            [151.158803, -34.020883],
+            [151.159192, -34.002854],
+            [151.137545, -34.002529],
+            [151.137151, -34.020557]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3286234",
+        "name": "PortHacking201304-LID1-C3-AHD_3286234_56_0002_0002.laz",
+        "pointCount": 4371131,
+        "sizeBytes": 15881798,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.157633, -34.074968],
+            [151.179298, -34.075291],
+            [151.179684, -34.057262],
+            [151.158023, -34.05694],
+            [151.157633, -34.074968]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3306228",
+        "name": "PortHacking201304-LID1-C3-AHD_3306228_56_0002_0002.laz",
+        "pointCount": 2804217,
+        "sizeBytes": 8016923,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.158023, -34.05694],
+            [151.179684, -34.057262],
+            [151.180069, -34.039234],
+            [151.158413, -34.038911],
+            [151.158023, -34.05694]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3306230",
+        "name": "PortHacking201304-LID1-C3-AHD_3306230_56_0002_0002.laz",
+        "pointCount": 3491453,
+        "sizeBytes": 9628806,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.158413, -34.038911],
+            [151.180069, -34.039234],
+            [151.180454, -34.021205],
+            [151.158803, -34.020883],
+            [151.158413, -34.038911]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3306232",
+        "name": "PortHacking201304-LID1-C3-AHD_3306232_56_0002_0002.laz",
+        "pointCount": 7535585,
+        "sizeBytes": 25439112,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.158803, -34.020883],
+            [151.180454, -34.021205],
+            [151.180839, -34.003177],
+            [151.159192, -34.002854],
+            [151.158803, -34.020883]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3306234",
+        "name": "PortHacking201304-LID1-C3-AHD_3306234_56_0002_0002.laz",
+        "pointCount": 6003905,
+        "sizeBytes": 24277808,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.179684, -34.057262],
+            [151.201345, -34.057581],
+            [151.201726, -34.039553],
+            [151.180069, -34.039234],
+            [151.179684, -34.057262]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3326230",
+        "name": "PortHacking201304-LID1-C3-AHD_3326230_56_0002_0002.laz",
+        "pointCount": 3120874,
+        "sizeBytes": 8593753,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.180069, -34.039234],
+            [151.201726, -34.039553],
+            [151.202106, -34.021524],
+            [151.180454, -34.021205],
+            [151.180069, -34.039234]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3326232",
+        "name": "PortHacking201304-LID1-C3-AHD_3326232_56_0002_0002.laz",
+        "pointCount": 6169788,
+        "sizeBytes": 19108548,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.180454, -34.021205],
+            [151.202106, -34.021524],
+            [151.202486, -34.003495],
+            [151.180839, -34.003177],
+            [151.180454, -34.021205]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3326234",
+        "name": "PortHacking201304-LID1-C3-AHD_3326234_56_0002_0002.laz",
+        "pointCount": 3767037,
+        "sizeBytes": 12881982,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.201345, -34.057581],
+            [151.223006, -34.057897],
+            [151.223382, -34.039868],
+            [151.201726, -34.039553],
+            [151.201345, -34.057581]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3346230",
+        "name": "PortHacking201304-LID1-C3-AHD_3346230_56_0002_0002.laz",
+        "pointCount": 3656192,
+        "sizeBytes": 10549753,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.201726, -34.039553],
+            [151.223382, -34.039868],
+            [151.223758, -34.021839],
+            [151.202106, -34.021524],
+            [151.201726, -34.039553]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3346232",
+        "name": "PortHacking201304-LID1-C3-AHD_3346232_56_0002_0002.laz",
+        "pointCount": 8290718,
+        "sizeBytes": 28711913,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.202106, -34.021524],
+            [151.223758, -34.021839],
+            [151.224134, -34.003809],
+            [151.202486, -34.003495],
+            [151.202106, -34.021524]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_3346234",
+        "name": "PortHacking201304-LID1-C3-AHD_3346234_56_0002_0002.laz",
+        "pointCount": 6959157,
+        "sizeBytes": 24453667,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_3286228",
+        "layerLabel": "PortHacking201304-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": []
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [151.135967, -34.074641],
+            [151.22263, -34.075926],
+            [151.224134, -34.003809],
+            [151.137545, -34.002528],
+            [151.135967, -34.074641]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "layer",
+        "id": "layer_3286228",
+        "name": "PortHacking201304-LID1-C3-AHD",
+        "tileCount": 14,
+        "pointCount": 75294863,
+        "crs": "EPSG:28356",
+        "areaKm2": 56.005638,
+        "isDefault": true
+      }
+    }
+  ]
+}
