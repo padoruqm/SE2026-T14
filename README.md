@@ -53,6 +53,7 @@ Yêu cầu Python 3.11 trở lên. Từ thư mục gốc repository:
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install -e './backend[dev]'
+make lint
 make test
 make dev
 ```
@@ -111,6 +112,9 @@ Yêu cầu Node.js `^22.18.0` hoặc `>=24.12.0`. Từ thư mục `frontend/`:
 npm install
 npm run dev        # http://localhost:5173, route /upload và /viewer/:id
 npm run lint
+npx prettier --check src e2e/*.ts
+npm run api:generate
+git diff --exit-code -- src/api/generated
 npm run typecheck
 npm test
 npm run build
@@ -130,6 +134,11 @@ cd frontend
 npx playwright install chromium                 # một lần: tải trình duyệt
 npm run test:e2e                                # tự chạy Vite dev server
 ```
+
+CI chạy các bước backend `make lint` và `make test`; frontend chạy lint, Prettier,
+kiểm tra client sinh từ OpenAPI, typecheck, unit test, build và Playwright. Workflow
+build riêng hai Docker image; kiểm tra commit message và cấu trúc repo vẫn do
+`repository-policy.yml` đảm nhiệm.
 
 - **Backend được mock**, không cần Docker hay PotreeConverter: Playwright chặn `/api/*` và trả metadata, job và các file viewer. Test kiểm tra hành vi của trình duyệt, không kiểm tra converter (đã có test backend riêng).
 - **Octree fixture** (`frontend/e2e/fixtures/potree/`, khoảng 32 KB) là lưới 40 × 40 điểm trên mặt phẳng dốc 0,1 m/m, sinh bằng `python scripts/generate-potree-fixture.py`. Khi đổi script, sinh lại và commit ba file.

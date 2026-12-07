@@ -158,9 +158,7 @@ class LocalDatasetStorage:
         return [
             path.stem
             for path in self._record_root.glob("*.json")
-            if _DATASET_ID.fullmatch(path.stem)
-            and path.is_file()
-            and not path.is_symlink()
+            if _DATASET_ID.fullmatch(path.stem) and path.is_file() and not path.is_symlink()
         ]
 
     def delete_record(self, dataset_id: str) -> None:
@@ -204,9 +202,7 @@ class LocalDatasetStorage:
     def new_staging_dir(self, dataset_id: str) -> Path:
         """Create an empty directory next to the results for a conversion to work in."""
         self._converted_root.mkdir(parents=True, exist_ok=True)
-        return Path(
-            tempfile.mkdtemp(prefix=f".{dataset_id}-", dir=self._converted_root)
-        )
+        return Path(tempfile.mkdtemp(prefix=f".{dataset_id}-", dir=self._converted_root))
 
     def publish_converted(self, dataset_id: str, result: Path) -> None:
         """Make `result` the converted output for `dataset_id`, replacing any old one.

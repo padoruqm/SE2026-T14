@@ -8,12 +8,12 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from las_fixtures import Vlr, build_las, geotiff_key_directory
 
 from app.core.config import Settings
 from app.main import create_app
 from app.processing import ProcessingContext, ProcessingResult
 from app.processing.errors import ProcessorExecutionError
-from las_fixtures import Vlr, build_las, geotiff_key_directory
 
 LAS = build_las(
     point_count=1250000,

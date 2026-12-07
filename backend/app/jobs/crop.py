@@ -33,9 +33,7 @@ _CROP_SHARE = 40
 
 
 class _JobFailed(Exception):
-    def __init__(
-        self, code: str, message: str, *, log_level: int = logging.ERROR
-    ) -> None:
+    def __init__(self, code: str, message: str, *, log_level: int = logging.ERROR) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
@@ -69,9 +67,7 @@ class CropJobRunner:
         self._slots = asyncio.Semaphore(workers)
         self._tasks: set[asyncio.Task[None]] = set()
 
-    def start(
-        self, point_cloud_id: str, bounds: Mapping[str, float], output_format: str
-    ) -> Job:
+    def start(self, point_cloud_id: str, bounds: Mapping[str, float], output_format: str) -> Job:
         dataset = self._datasets.get(point_cloud_id)
         if self._storage.find(point_cloud_id) is None:
             raise ConflictError("This point cloud has no file to crop")
@@ -104,9 +100,7 @@ class CropJobRunner:
             except _JobFailed as failure:
                 self._fail(job, failure.code, failure.message, failure.log_level)
             except Exception:
-                logger.exception(
-                    "Crop job failed unexpectedly", extra=self._log_context(job)
-                )
+                logger.exception("Crop job failed unexpectedly", extra=self._log_context(job))
                 self._fail(job, "INTERNAL_ERROR", "The crop failed unexpectedly")
             else:
                 job.transition_to(JobState.SUCCEEDED, progress=100, result_id=result_id)
@@ -125,9 +119,7 @@ class CropJobRunner:
     ) -> str:
         source = self._storage.find(job.point_cloud_id)
         if source is None:
-            raise _JobFailed(
-                "NOT_FOUND", "Point cloud not found", log_level=logging.WARNING
-            )
+            raise _JobFailed("NOT_FOUND", "Point cloud not found", log_level=logging.WARNING)
         loop = asyncio.get_running_loop()
 
         cropped = await self._execute(
@@ -183,9 +175,7 @@ class CropJobRunner:
                 exc,
                 extra=self._log_context(job),
             )
-            raise _JobFailed(
-                "INVALID_POINT_CLOUD", "The point cloud could not be cropped"
-            ) from exc
+            raise _JobFailed("INVALID_POINT_CLOUD", "The point cloud could not be cropped") from exc
         except _PROCESSOR_FAILURES as exc:
             logger.error(
                 "Crop %s failed: %s (exit code %s)\n%s",
@@ -197,9 +187,7 @@ class CropJobRunner:
             )
             raise _JobFailed("INTERNAL_ERROR", "The crop failed") from exc
 
-    def _fail(
-        self, job: Job, code: str, message: str, log_level: int = logging.ERROR
-    ) -> None:
+    def _fail(self, job: Job, code: str, message: str, log_level: int = logging.ERROR) -> None:
         job.transition_to(JobState.FAILED, error=JobError(code=code, message=message))
         logger.log(
             log_level,
@@ -233,11 +221,7 @@ def _read_crop_summary(path: Path) -> LasMetadata:
 
 
 def _point_cloud_file(directory: Path, output_format: str) -> Path:
-    files = [
-        p
-        for p in directory.glob(f"*.{output_format}")
-        if p.is_file() and not p.is_symlink()
-    ]
+    files = [p for p in directory.glob(f"*.{output_format}") if p.is_file() and not p.is_symlink()]
     if len(files) != 1:
         raise _JobFailed("INTERNAL_ERROR", "The crop failed")
     return files[0]

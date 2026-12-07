@@ -22,14 +22,10 @@ _VIEWER_ERRORS: dict[int | str, dict[str, Any]] = {
     responses=_VIEWER_ERRORS,
     include_in_schema=False,
 )
-async def get_viewer_file(
-    point_cloud_id: str, path: str, request: Request
-) -> FileResponse:
+async def get_viewer_file(point_cloud_id: str, path: str, request: Request) -> FileResponse:
     file = request.app.state.storage.converted_file(point_cloud_id, path)
     if file is None:
         # 404 for an unknown ID, 410 when the dataset existed but its data is gone.
-        DatasetService(request.app.state.storage, request.app.state.job_store).get(
-            point_cloud_id
-        )
+        DatasetService(request.app.state.storage, request.app.state.job_store).get(point_cloud_id)
         raise NotFoundError("Viewer file not found")
     return FileResponse(file)

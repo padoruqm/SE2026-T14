@@ -1,11 +1,11 @@
-# CI roadmap
+# CI
 
-`repository-policy.yml` is active immediately because it validates repository structure and Conventional Commit subjects without pretending the application exists.
+Workflow `ci.yml` chạy khi push lên `dev`/`main`, khi có pull request và khi được gọi thủ công:
 
-After the frontend and backend scaffolds are committed, add required CI jobs in this order:
+- Backend: cài dependency, chạy Ruff, khởi động MinIO cho test S3 và chạy unittest.
+- Frontend: cài theo lockfile, lint, kiểm tra Prettier và client OpenAPI, typecheck, unit test,
+  tải Potree, build và chạy Playwright.
+- Docker: build backend và frontend image từ `compose.yaml`.
 
-1. Frontend: locked install, lint, typecheck, test, build, then dependency cache.
-2. Backend: locked install, ruff, pytest, coverage threshold, then dependency cache.
-3. Docker: image build plus smoke test of the composed application.
-
-The exact commands and dependency-tool versions must be taken from the committed frontend/backend configuration, then tested locally before making the checks required on `main`.
+`repository-policy.yml` tiếp tục kiểm tra cấu trúc repo và commit message; không lặp lại các
+kiểm tra này trong `ci.yml`. `project-board.yml` cập nhật project board sau khi PR được merge.

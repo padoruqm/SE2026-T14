@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from las_fixtures import Vlr, build_las, geotiff_key_directory
 
 from app.core.config import Settings
 from app.main import create_app
-from las_fixtures import Vlr, build_las, geotiff_key_directory
 
 LAS_BYTES = build_las(point_count=2, min_xyz=(1.0, 2.0, 0.0), max_xyz=(3.0, 4.0, 5.0))
 MAX_UPLOAD_BYTES = 4096
@@ -30,9 +30,7 @@ class UploadApiTest(unittest.TestCase):
         self.temporary_directory.cleanup()
 
     def _upload(self, filename: str, content: bytes):
-        return self.client.post(
-            "/api/upload", files={"file": (filename, content)}
-        )
+        return self.client.post("/api/upload", files={"file": (filename, content)})
 
     def _assert_error(self, response, status_code: int, code: str) -> None:
         self.assertEqual(status_code, response.status_code)
@@ -95,14 +93,10 @@ class UploadApiTest(unittest.TestCase):
                 point_cloud_id = upload.json()["id"]
                 (self.converted_root / point_cloud_id).mkdir(parents=True)
 
-                response = self.client.get(
-                    f"/api/pointcloud/{point_cloud_id}/download"
-                )
+                response = self.client.get(f"/api/pointcloud/{point_cloud_id}/download")
 
                 self.assertEqual(200, response.status_code)
-                self.assertEqual(
-                    "application/octet-stream", response.headers["content-type"]
-                )
+                self.assertEqual("application/octet-stream", response.headers["content-type"])
                 self.assertEqual(
                     f'attachment; filename="{filename}"',
                     response.headers["content-disposition"],
@@ -112,9 +106,7 @@ class UploadApiTest(unittest.TestCase):
     def test_download_of_a_point_cloud_that_is_not_ready_returns_conflict(self) -> None:
         upload = self._upload("survey.las", LAS_BYTES)
 
-        response = self.client.get(
-            f"/api/pointcloud/{upload.json()['id']}/download"
-        )
+        response = self.client.get(f"/api/pointcloud/{upload.json()['id']}/download")
 
         self._assert_error(response, 409, "CONFLICT")
         self.assertIn("not ready", response.json()["error"]["message"].lower())
@@ -130,9 +122,7 @@ class UploadApiTest(unittest.TestCase):
         (self.converted_root / point_cloud_id).mkdir(parents=True)
         (self.upload_root / f"{point_cloud_id}.las").unlink()
 
-        response = self.client.get(
-            f"/api/pointcloud/{point_cloud_id}/download"
-        )
+        response = self.client.get(f"/api/pointcloud/{point_cloud_id}/download")
 
         self._assert_error(response, 410, "GONE")
 

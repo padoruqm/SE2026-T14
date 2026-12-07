@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from test_crop_job import REGION, SOURCE, FakeConvert, FakeCrop
 
 from app.core.config import Settings
 from app.main import create_app
 from app.services.datasets import DatasetService
 from app.services.las_metadata import LasBounds, LasMetadata
-from test_crop_job import REGION, SOURCE, FakeConvert, FakeCrop
 
 
 class CropValidationTest(unittest.TestCase):
@@ -35,9 +35,7 @@ class CropValidationTest(unittest.TestCase):
     def _post(self, body: object, point_cloud_id: str | None = None, raw=False):
         url = f"/api/pointcloud/{point_cloud_id or self.source_id}/crop"
         if raw:
-            return self.client.post(
-                url, content=body, headers={"Content-Type": "application/json"}
-            )
+            return self.client.post(url, content=body, headers={"Content-Type": "application/json"})
         return self.client.post(url, json=body)
 
     def _assert_refused(self, response, status: int, code: str) -> dict:
@@ -62,9 +60,7 @@ class CropValidationTest(unittest.TestCase):
                     self._post(self._region(**overrides)), 422, "VALIDATION_ERROR"
                 )
                 self.assertIn("no area", error["details"]["fields"][0]["reason"])
-                self.assertEqual(
-                    ["body", "bounds"], error["details"]["fields"][0]["location"]
-                )
+                self.assertEqual(["body", "bounds"], error["details"]["fields"][0]["location"])
 
     def test_a_region_outside_the_point_cloud_is_refused(self) -> None:
         for overrides in (
@@ -77,9 +73,7 @@ class CropValidationTest(unittest.TestCase):
                 error = self._assert_refused(
                     self._post(self._region(**overrides)), 422, "VALIDATION_ERROR"
                 )
-                self.assertIn(
-                    "does not overlap", error["details"]["fields"][0]["reason"]
-                )
+                self.assertIn("does not overlap", error["details"]["fields"][0]["reason"])
 
     def test_reversed_bounds_are_refused(self) -> None:
         for axis in ("X", "Y", "Z"):
@@ -104,12 +98,8 @@ class CropValidationTest(unittest.TestCase):
             "null",
         ):
             with self.subTest(value=value):
-                body = json.dumps({"bounds": REGION}).replace(
-                    json.dumps(REGION["minX"]), value, 1
-                )
-                self._assert_refused(
-                    self._post(body, raw=True), 422, "VALIDATION_ERROR"
-                )
+                body = json.dumps({"bounds": REGION}).replace(json.dumps(REGION["minX"]), value, 1)
+                self._assert_refused(self._post(body, raw=True), 422, "VALIDATION_ERROR")
 
     def test_incomplete_or_unexpected_fields_are_refused(self) -> None:
         missing = {k: v for k, v in REGION.items() if k != "maxZ"}
@@ -152,9 +142,7 @@ class CropValidationTest(unittest.TestCase):
             self.source_id, "viewer-only.las", metadata, staging
         )
 
-        error = self._assert_refused(
-            self._post({"bounds": REGION}, result.id), 409, "CONFLICT"
-        )
+        error = self._assert_refused(self._post({"bounds": REGION}, result.id), 409, "CONFLICT")
         self.assertNotIn(str(self.root), json.dumps(error))
 
     def test_a_region_touching_the_edge_from_inside_is_accepted(self) -> None:

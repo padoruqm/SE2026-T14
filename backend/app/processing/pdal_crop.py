@@ -51,9 +51,7 @@ class PdalCropProcessor(Processor):
         "properties": {
             "bounds": {
                 "type": "object",
-                "properties": {
-                    key: {"type": "number"} for key in _BOUNDS_KEYS
-                },
+                "properties": {key: {"type": "number"} for key in _BOUNDS_KEYS},
                 "required": list(_BOUNDS_KEYS),
                 "additionalProperties": False,
             },
@@ -63,9 +61,7 @@ class PdalCropProcessor(Processor):
         "additionalProperties": False,
     }
 
-    def __init__(
-        self, executable: str | None = None, timeout_seconds: float = 300
-    ) -> None:
+    def __init__(self, executable: str | None = None, timeout_seconds: float = 300) -> None:
         if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be finite and positive")
         self._executable = executable or os.getenv("APP_PDAL_PATH", "pdal")
@@ -77,9 +73,7 @@ class PdalCropProcessor(Processor):
             raise ProcessingInputError("Crop requires bounds and an output format")
 
         raw_bounds = parameters["bounds"]
-        if not isinstance(raw_bounds, Mapping) or set(raw_bounds) != set(
-            _BOUNDS_KEYS
-        ):
+        if not isinstance(raw_bounds, Mapping) or set(raw_bounds) != set(_BOUNDS_KEYS):
             raise ProcessingInputError("Crop bounds must define all six coordinates")
 
         bounds: dict[str, float] = {}
@@ -90,9 +84,7 @@ class PdalCropProcessor(Processor):
             try:
                 coordinate = float(value)
             except OverflowError as exc:
-                raise ProcessingInputError(
-                    "Crop bounds must be finite numbers"
-                ) from exc
+                raise ProcessingInputError("Crop bounds must be finite numbers") from exc
             if not math.isfinite(coordinate):
                 raise ProcessingInputError("Crop bounds must be finite numbers")
             bounds[key] = coordinate
@@ -101,10 +93,7 @@ class PdalCropProcessor(Processor):
             raise ProcessingInputError("Crop minimum bounds must not exceed maxima")
 
         output_format = parameters["output_format"]
-        if (
-            not isinstance(output_format, str)
-            or output_format not in _SUPPORTED_FORMATS
-        ):
+        if not isinstance(output_format, str) or output_format not in _SUPPORTED_FORMATS:
             raise ProcessingInputError("Crop output format must be las or laz")
         return bounds, output_format
 
@@ -124,9 +113,7 @@ class PdalCropProcessor(Processor):
         try:
             output_directory.mkdir(parents=True, exist_ok=False)
         except FileExistsError as exc:
-            raise ProcessingInputError(
-                "The output directory must not already exist"
-            ) from exc
+            raise ProcessingInputError("The output directory must not already exist") from exc
 
         crop_stage: dict[str, object] = {
             "type": "filters.crop",
@@ -170,9 +157,7 @@ class PdalCropProcessor(Processor):
             raise ProcessorUnavailableError("PDAL executable was not found") from exc
         except subprocess.TimeoutExpired as exc:
             shutil.rmtree(output_directory, ignore_errors=True)
-            raise ProcessorTimeoutError(
-                "PDAL crop exceeded its time limit"
-            ) from exc
+            raise ProcessorTimeoutError("PDAL crop exceeded its time limit") from exc
         except OSError as exc:
             shutil.rmtree(output_directory, ignore_errors=True)
             raise ProcessorExecutionError("PDAL could not be started") from exc

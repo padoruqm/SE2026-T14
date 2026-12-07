@@ -64,9 +64,7 @@ def create_app(
     app.state.crops = CropJobRunner(
         storage=app.state.storage,
         crop_processor=crop_processor
-        or PdalCropProcessor(
-            timeout_seconds=resolved_settings.conversion_timeout_seconds
-        ),
+        or PdalCropProcessor(timeout_seconds=resolved_settings.conversion_timeout_seconds),
         convert_processor=converter,
         store=app.state.job_store,
         workers=resolved_settings.job_workers,

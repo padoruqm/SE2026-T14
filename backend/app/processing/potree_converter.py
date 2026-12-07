@@ -8,14 +8,13 @@ import threading
 import time
 from collections.abc import Mapping
 from queue import Empty, Queue
-from pathlib import Path
 from typing import TextIO
 
 from app.processing.base import (
     ProcessingContext,
     ProcessingResult,
-    ProgressCallback,
     Processor,
+    ProgressCallback,
 )
 from app.processing.errors import (
     ProcessingInputError,
@@ -23,7 +22,6 @@ from app.processing.errors import (
     ProcessorTimeoutError,
     ProcessorUnavailableError,
 )
-
 
 _STDERR_LIMIT = 2000
 _PROGRESS_PATTERN = re.compile(r"^\s*\[\s*(\d+(?:\.\d+)?)%\s*,")
@@ -126,14 +124,10 @@ class PotreeConverterProcessor(Processor):
         "additionalProperties": False,
     }
 
-    def __init__(
-        self, executable: str | None = None, timeout_seconds: float = 300
-    ) -> None:
+    def __init__(self, executable: str | None = None, timeout_seconds: float = 300) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
-        self._executable = executable or os.getenv(
-            "POTREE_CONVERTER_PATH", "PotreeConverter"
-        )
+        self._executable = executable or os.getenv("POTREE_CONVERTER_PATH", "PotreeConverter")
         self._timeout_seconds = timeout_seconds
 
     def execute(
@@ -145,9 +139,7 @@ class PotreeConverterProcessor(Processor):
         input_path = context.input_path.resolve()
         # PotreeConverter reads LAZ as well as LAS (verified in spike #14).
         if input_path.suffix.lower() not in {".las", ".laz"}:
-            raise ProcessingInputError(
-                "Potree conversion accepts LAS and LAZ files only"
-            )
+            raise ProcessingInputError("Potree conversion accepts LAS and LAZ files only")
         if not input_path.is_file():
             raise ProcessingInputError("The input point cloud does not exist")
 
@@ -155,9 +147,7 @@ class PotreeConverterProcessor(Processor):
         try:
             output_directory.mkdir(parents=True, exist_ok=False)
         except FileExistsError as exc:
-            raise ProcessingInputError(
-                "The output directory must not already exist"
-            ) from exc
+            raise ProcessingInputError("The output directory must not already exist") from exc
 
         command = [
             self._executable,
@@ -173,9 +163,7 @@ class PotreeConverterProcessor(Processor):
             )
         except FileNotFoundError as exc:
             shutil.rmtree(output_directory)
-            raise ProcessorUnavailableError(
-                "PotreeConverter executable was not found"
-            ) from exc
+            raise ProcessorUnavailableError("PotreeConverter executable was not found") from exc
         except ProcessorTimeoutError:
             shutil.rmtree(output_directory)
             raise
@@ -184,9 +172,7 @@ class PotreeConverterProcessor(Processor):
             raise
         except OSError as exc:
             shutil.rmtree(output_directory)
-            raise ProcessorExecutionError(
-                "PotreeConverter could not be started"
-            ) from exc
+            raise ProcessorExecutionError("PotreeConverter could not be started") from exc
 
         if return_code != 0:
             shutil.rmtree(output_directory)

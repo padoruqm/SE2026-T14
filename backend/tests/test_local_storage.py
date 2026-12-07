@@ -58,9 +58,7 @@ class LocalDatasetStorageTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_a_file_over_the_limit_and_removes_the_partial_file(self) -> None:
         with self.assertRaises(UploadTooLargeError):
-            await self.storage.save(
-                "pc_1", ".las", _chunks(b"x" * MAX_UPLOAD_BYTES, b"y")
-            )
+            await self.storage.save("pc_1", ".las", _chunks(b"x" * MAX_UPLOAD_BYTES, b"y"))
 
         self.assertEqual([], self._files_under_root())
 
@@ -71,9 +69,7 @@ class LocalDatasetStorageTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], self._files_under_root())
 
     async def test_removes_the_partial_file_when_the_upload_is_cancelled(self) -> None:
-        task = asyncio.create_task(
-            self.storage.save("pc_1", ".las", _hanging_after(b"LASF"))
-        )
+        task = asyncio.create_task(self.storage.save("pc_1", ".las", _hanging_after(b"LASF")))
         await asyncio.sleep(0.05)
         self.assertEqual(1, len(self._files_under_root()))
 
@@ -104,7 +100,6 @@ class LocalDatasetStorageTest(unittest.IsolatedAsyncioTestCase):
             await self.storage.save("pc_1", ".las", _chunks(b"x" * 100))
 
         self.assertNotIn(str(self.root), str(raised.exception))
-
 
     async def test_rejects_dataset_ids_that_could_leave_the_upload_directory(self) -> None:
         for dataset_id in (

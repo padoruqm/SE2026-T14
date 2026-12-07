@@ -85,17 +85,13 @@ def list_projects(connection: sqlite3.Connection, now: datetime) -> list[Project
 
 
 def get_project(connection: sqlite3.Connection, project_id: str, now: datetime) -> Project:
-    row = connection.execute(
-        f"{_PROJECT_SELECT} WHERE p.id = ?", (project_id,)
-    ).fetchone()
+    row = connection.execute(f"{_PROJECT_SELECT} WHERE p.id = ?", (project_id,)).fetchone()
     if row is None:
         raise NotFoundError("Project not found")
     return _project(connection, row, now)
 
 
-def create_project(
-    connection: sqlite3.Connection, name: str, user: User, now: datetime
-) -> Project:
+def create_project(connection: sqlite3.Connection, name: str, user: User, now: datetime) -> Project:
     project_id = f"prj_{uuid4().hex}"
     with transaction(connection):
         connection.execute(
@@ -124,9 +120,7 @@ def update_project(
     return get_project(connection, project_id, now)
 
 
-def delete_project(
-    connection: sqlite3.Connection, project_id: str, storage_root: Path
-) -> None:
+def delete_project(connection: sqlite3.Connection, project_id: str, storage_root: Path) -> None:
     with transaction(connection):
         connection.execute("DELETE FROM projects WHERE id = ?", (project_id,))
     shutil.rmtree(storage_root / "projects" / project_id, ignore_errors=True)
@@ -188,9 +182,7 @@ def heartbeat_lock(
         _require_project(connection, project_id)
         live = _live_lock(connection, project_id, now)
         if live is None or live["user_id"] != user.id:
-            raise NotLockHolderError(
-                details=_held_by_another(live) if live is not None else {}
-            )
+            raise NotLockHolderError(details=_held_by_another(live) if live is not None else {})
         connection.execute(
             "UPDATE project_locks SET heartbeat_at = ?, expires_at = ? WHERE project_id = ?",
             (to_iso(now), to_iso(expires_at), project_id),
@@ -217,9 +209,7 @@ def check_lock_holder(
     _require_project(connection, project_id)
     live = _live_lock(connection, project_id, now)
     if live is None:
-        raise LockedError(
-            "Open the project first: nobody holds its lock", details={"heldBy": None}
-        )
+        raise LockedError("Open the project first: nobody holds its lock", details={"heldBy": None})
     if live["user_id"] != user.id:
         raise LockedError(details=_held_by_another(live))
 

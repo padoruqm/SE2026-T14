@@ -8,13 +8,13 @@ import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from las_fixtures import Vlr, build_las, geotiff_key_directory
+from test_crop_job import FakeConvert
 
 from app.core.config import Settings
 from app.main import create_app
 from app.processing.pdal_crop import PdalCropProcessor
 from app.services.las_metadata import parse_las_metadata
-from las_fixtures import Vlr, build_las, geotiff_key_directory
-from test_crop_job import FakeConvert
 
 ORIGIN = (500_000.0, 2_000_000.0, 10.0)
 SCALE = 0.01
@@ -174,9 +174,7 @@ class CropFlowTest(unittest.TestCase):
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.source = _fixture_las()
-        upload = self.client.post(
-            "/api/upload", files={"file": ("grid.las", self.source)}
-        )
+        upload = self.client.post("/api/upload", files={"file": ("grid.las", self.source)})
         self.assertEqual(201, upload.status_code, upload.text)
         self.source_id = upload.json()["id"]
 

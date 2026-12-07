@@ -140,9 +140,7 @@ def _epsg_from_geotiff_keys(data: bytes) -> str | None:
 
     codes: dict[int, int] = {}
     for index in range(key_count):
-        key_id, location, _count, value = struct.unpack_from(
-            "<4H", data, 8 + index * 8
-        )
+        key_id, location, _count, value = struct.unpack_from("<4H", data, 8 + index * 8)
         if location == 0:
             codes[key_id] = value
 

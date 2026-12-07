@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from las_fixtures import build_las
 
 from app.core.config import Settings
 from app.main import create_app
@@ -18,7 +19,6 @@ from app.processing.errors import (
     ProcessorExecutionError,
     ProcessorTimeoutError,
 )
-from las_fixtures import build_las
 
 # Source point cloud: X 0-100, Y 0-50, Z 10-20 (from build_las below).
 SOURCE = build_las(
@@ -181,18 +181,12 @@ class CropJobTest(unittest.TestCase):
         self.assertEqual("survey-crop.laz", detail["filename"])
         self.assertEqual(120, detail["metadata"]["pointCount"])
         self.assertEqual(500010.0, detail["metadata"]["bounds"]["minX"])
-        self.assertEqual(
-            f"/api/pointcloud/{result_id}/viewer/metadata.json", detail["viewerUrl"]
-        )
+        self.assertEqual(f"/api/pointcloud/{result_id}/viewer/metadata.json", detail["viewerUrl"])
         self.assertEqual(200, client.get(detail["viewerUrl"]).status_code)
         self.assertEqual(f"{result_id}.laz", self.storage_file(result_id).name)
 
-        self.assertEqual(
-            source_before, (self.root / "uploads" / f"{source_id}.las").read_bytes()
-        )
-        self.assertEqual(
-            "uploaded", client.get(f"/api/pointcloud/{source_id}").json()["status"]
-        )
+        self.assertEqual(source_before, (self.root / "uploads" / f"{source_id}.las").read_bytes())
+        self.assertEqual("uploaded", client.get(f"/api/pointcloud/{source_id}").json()["status"])
 
     def storage_file(self, dataset_id: str) -> Path:
         return next((self.root / "uploads").glob(f"{dataset_id}.*"))
@@ -286,18 +280,14 @@ class CropJobTest(unittest.TestCase):
                 uploads_before = self._entries("uploads")
                 metadata_before = self._entries("metadata")
 
-                finished = self._wait(
-                    client, self._crop(client, source_id).json()["id"]
-                )
+                finished = self._wait(client, self._crop(client, source_id).json()["id"])
 
                 self.assertEqual("failed", finished["state"])
                 self.assertEqual(code, finished["error"]["code"])
                 self.assertNotIn("secret", json.dumps(finished))
                 self.assertEqual(uploads_before, self._entries("uploads"))
                 self.assertEqual(metadata_before, self._entries("metadata"))
-                self.assertEqual(
-                    [], [n for n in self._entries("converted") if n.startswith(".")]
-                )
+                self.assertEqual([], [n for n in self._entries("converted") if n.startswith(".")])
 
     def test_several_crops_of_the_same_point_cloud_are_allowed(self) -> None:
         client = self._client()

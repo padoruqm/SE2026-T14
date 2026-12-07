@@ -32,9 +32,7 @@ class MigrationsTest(unittest.TestCase):
         self.assertEqual(
             ["id", "username", "password_hash", "role", "created_at"], columns["users"]
         )
-        self.assertEqual(
-            ["token_hash", "user_id", "created_at", "expires_at"], columns["sessions"]
-        )
+        self.assertEqual(["token_hash", "user_id", "created_at", "expires_at"], columns["sessions"])
         self.assertEqual(
             ["id", "name", "crs", "status", "created_by", "created_at", "updated_at"],
             columns["projects"],
@@ -69,7 +67,9 @@ class MigrationsTest(unittest.TestCase):
 
     def test_files_are_applied_in_numeric_order_and_each_only_once(self) -> None:
         self._write("0002_second.sql", "INSERT INTO log VALUES ('second');")
-        self._write("0001_first.sql", "CREATE TABLE log (entry TEXT); INSERT INTO log VALUES ('first');")
+        self._write(
+            "0001_first.sql", "CREATE TABLE log (entry TEXT); INSERT INTO log VALUES ('first');"
+        )
         self._write("0010_tenth.sql", "INSERT INTO log VALUES ('tenth');")
 
         self.assertEqual([1, 2, 10], migrate(self.db_path, self.migrations))
@@ -90,7 +90,9 @@ class MigrationsTest(unittest.TestCase):
 
     def test_a_failing_migration_is_rolled_back_and_not_recorded(self) -> None:
         self._write("0001_ok.sql", "CREATE TABLE ok (x INTEGER);")
-        self._write("0002_bad.sql", "CREATE TABLE half (x INTEGER); INSERT INTO missing VALUES (1);")
+        self._write(
+            "0002_bad.sql", "CREATE TABLE half (x INTEGER); INSERT INTO missing VALUES (1);"
+        )
 
         with self.assertRaises(sqlite3.OperationalError):
             migrate(self.db_path, self.migrations)

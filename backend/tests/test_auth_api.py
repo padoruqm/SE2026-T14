@@ -204,9 +204,7 @@ class SeededUsersTest(unittest.TestCase):
     def test_users_are_seeded_with_their_roles(self) -> None:
         build_secured_app(self.root)
 
-        self.assertEqual(
-            {"alice": "editor", "bob": "editor", "vera": "viewer"}, self._users()
-        )
+        self.assertEqual({"alice": "editor", "bob": "editor", "vera": "viewer"}, self._users())
 
     def test_restarting_does_not_duplicate_or_reset_users(self) -> None:
         build_secured_app(self.root)
