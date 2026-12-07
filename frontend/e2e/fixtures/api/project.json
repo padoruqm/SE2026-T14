@@ -1,0 +1,11 @@
+{
+  "id": "prj_auckland",
+  "name": "auckland-lidar-2024",
+  "crs": "EPSG:2193",
+  "status": "draft",
+  "tileCount": 5,
+  "siteCount": 0,
+  "updatedAt": "2026-12-02T15:18:45.362Z",
+  "createdBy": "erin",
+  "lock": null
+}

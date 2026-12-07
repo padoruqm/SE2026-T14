@@ -1,0 +1,224 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [174.4155177594626, -36.82433201369137],
+            [174.42089844511892, -36.82426782554218],
+            [174.42077847339814, -36.81777925026681],
+            [174.41539824168265, -36.81784342335981],
+            [174.4155177594626, -36.82433201369137]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_ba30_1000_3139",
+        "name": "CL2_BA30_2024_1000_3139.copc.laz",
+        "pointCount": 2611358,
+        "sizeBytes": 15102584,
+        "crs": "EPSG:2193",
+        "crsMatchesProject": true,
+        "layerId": "layer_ba30",
+        "layerLabel": "CL2_BA30",
+        "inDefaultLayer": true,
+        "overlaps": [
+          {
+            "id": "tile_old_1",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [174.42089845632867, -36.8242678254082],
+            [174.42627912491392, -36.82420339387435],
+            [174.42615869925712, -36.81771483371226],
+            [174.42077848460698, -36.817779250132865],
+            [174.42089845632867, -36.8242678254082]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_ba30_1000_3140",
+        "name": "CL2_BA30_2024_1000_3140.copc.laz",
+        "pointCount": 8847040,
+        "sizeBytes": 55793357,
+        "crs": "EPSG:2193",
+        "crsMatchesProject": true,
+        "layerId": "layer_ba30",
+        "layerLabel": "CL2_BA30",
+        "inDefaultLayer": true,
+        "overlaps": [
+          {
+            "id": "tile_old_1",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [174.42627913612364, -36.824203393739865],
+            [174.43165978757332, -36.8241387188238],
+            [174.43153890798615, -36.81765017383206],
+            [174.4261587104659, -36.81771483357782],
+            [174.42627913612364, -36.824203393739865]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_ba30_1000_3141",
+        "name": "CL2_BA30_2024_1000_3141.copc.laz",
+        "pointCount": 6239811,
+        "sizeBytes": 38644110,
+        "crs": "EPSG:2193",
+        "crsMatchesProject": true,
+        "layerId": "layer_ba30",
+        "layerLabel": "CL2_BA30",
+        "inDefaultLayer": true,
+        "overlaps": [
+          {
+            "id": "tile_old_2",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [174.41539824168265, -36.82433201369137],
+            [174.42627912491392, -36.82433201369137],
+            [174.42627912491392, -36.81771483371226],
+            [174.41539824168265, -36.81771483371226],
+            [174.41539824168265, -36.82433201369137]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_old_1",
+        "name": "CL1_OLD_2012_1000_3139.laz",
+        "pointCount": 1204411,
+        "sizeBytes": 9482211,
+        "crs": "EPSG:2193",
+        "crsMatchesProject": true,
+        "layerId": "layer_old",
+        "layerLabel": "CL1_OLD",
+        "inDefaultLayer": false,
+        "overlaps": [
+          {
+            "id": "tile_ba30_1000_3139",
+            "fraction": 0.97
+          },
+          {
+            "id": "tile_ba30_1000_3140",
+            "fraction": 0.95
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [174.42627913612364, -36.824203393739865],
+            [174.43165978757332, -36.8241387188238],
+            [174.43153890798615, -36.81765017383206],
+            [174.4261587104659, -36.81771483357782],
+            [174.42627913612364, -36.824203393739865]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_old_2",
+        "name": "CL1_OLD_2012_1000_3141.laz",
+        "pointCount": 900122,
+        "sizeBytes": 7019330,
+        "crs": "EPSG:7856",
+        "crsMatchesProject": false,
+        "layerId": "layer_old",
+        "layerLabel": "CL1_OLD",
+        "inDefaultLayer": false,
+        "overlaps": [
+          {
+            "id": "tile_ba30_1000_3141",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [174.41539824168265, -36.82433201369137],
+            [174.43165978757332, -36.82433201369137],
+            [174.43165978757332, -36.81765017383206],
+            [174.41539824168265, -36.81765017383206],
+            [174.41539824168265, -36.82433201369137]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "layer",
+        "id": "layer_ba30",
+        "name": "CL2_BA30",
+        "tileCount": 3,
+        "pointCount": 17698209,
+        "crs": "EPSG:2193",
+        "areaKm2": 1.43,
+        "isDefault": true
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [174.41539824168265, -36.82433201369137],
+            [174.43165978757332, -36.82433201369137],
+            [174.43165978757332, -36.81765017383206],
+            [174.41539824168265, -36.81765017383206],
+            [174.41539824168265, -36.82433201369137]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "layer",
+        "id": "layer_old",
+        "name": "CL1_OLD",
+        "tileCount": 2,
+        "pointCount": 2104533,
+        "crs": "EPSG:2193",
+        "areaKm2": 1.2,
+        "isDefault": false
+      }
+    }
+  ]
+}

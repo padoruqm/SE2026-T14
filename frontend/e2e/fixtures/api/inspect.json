@@ -1,0 +1,53 @@
+{
+  "files": [
+    {
+      "index": 0,
+      "name": "new_tile_1.laz",
+      "sizeBytes": 16,
+      "status": "ok",
+      "error": null,
+      "pointCount": 1500000,
+      "crs": "EPSG:2193",
+      "footprint": [
+        [174.41539824168265, -36.82433201369137],
+        [174.423529014628, -36.82433201369137],
+        [174.423529014628, -36.81765017383206],
+        [174.41539824168265, -36.81765017383206],
+        [174.41539824168265, -36.82433201369137]
+      ],
+      "layerId": "layer_new",
+      "layerLabel": "new_tile",
+      "overlaps": []
+    },
+    {
+      "index": 1,
+      "name": "new_tile_2.laz",
+      "sizeBytes": 16,
+      "status": "ok",
+      "error": null,
+      "pointCount": 1500001,
+      "crs": "EPSG:2193",
+      "footprint": [
+        [174.423529014628, -36.82433201369137],
+        [174.43165978757332, -36.82433201369137],
+        [174.43165978757332, -36.81765017383206],
+        [174.423529014628, -36.81765017383206],
+        [174.423529014628, -36.82433201369137]
+      ],
+      "layerId": "layer_new",
+      "layerLabel": "new_tile",
+      "overlaps": []
+    }
+  ],
+  "layers": [
+    {
+      "id": "layer_new",
+      "label": "new_tile",
+      "crs": "EPSG:2193",
+      "fileIndexes": [0, 1],
+      "pointCount": 3000001,
+      "areaKm2": 1.4,
+      "isDefault": true
+    }
+  ]
+}
