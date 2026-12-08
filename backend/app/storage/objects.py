@@ -61,13 +61,13 @@ class S3ObjectStore:
             config=Config(
                 connect_timeout=2,
                 read_timeout=5,
-                retries={"mode": "standard", "total_max_attempts": 1},
+                retries={"mode": "standard", "total_max_attempts": 3},
                 s3={"addressing_style": "path"},
             ),
         )
         self._ensure_bucket()
 
-    def _ensure_bucket(self, attempts: int = 10) -> None:
+    def _ensure_bucket(self, attempts: int = 30) -> None:
         """Create the bucket if missing, with a bounded wait for MinIO startup."""
         from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionError
 

@@ -57,7 +57,7 @@ class S3ObjectStoreStartupTest(unittest.TestCase):
                 )
 
         self.assertEqual(503, raised.exception.status_code)
-        self.assertEqual(10, client.head_bucket.call_count)
+        self.assertEqual(30, client.head_bucket.call_count)
 
 
 @unittest.skipUnless(ENDPOINT, "APP_TEST_S3_ENDPOINT is not set")
