@@ -60,12 +60,13 @@ describe('ClassificationLegend', () => {
     const toggle = wrapper.get('button')
 
     expect(toggle.attributes('aria-expanded')).toBe('true')
-    expect(wrapper.get('ul').attributes('style') ?? '').not.toContain('display: none')
+    const list = () => wrapper.get('#classification-legend-list')
+    expect(list().attributes('style') ?? '').not.toContain('display: none')
 
     await toggle.trigger('click')
 
     expect(toggle.attributes('aria-expanded')).toBe('false')
-    expect(wrapper.get('ul').attributes('style')).toContain('display: none')
+    expect(list().attributes('style')).toContain('display: none')
   })
 
   it('starts collapsed on a narrow or short viewport', () => {
@@ -79,5 +80,63 @@ describe('ClassificationLegend', () => {
     vi.unstubAllGlobals()
 
     expect(wrapper.get('button').attributes('aria-expanded')).toBe('false')
+  })
+})
+
+describe('ClassificationLegend as a class filter', () => {
+  const counts = { 2: 80007, 3: 7409, 9: 165719, 12: 69743 }
+  const visibility = { hidden: [] as number[], hideOthers: false }
+
+  function lastEmitted(wrapper: ReturnType<typeof mount>) {
+    const events = wrapper.emitted('update:visibility')!
+    return (events[events.length - 1] as [typeof visibility])[0]
+  }
+
+  it('lists the classes of the site with counts, the others behind a button', async () => {
+    const wrapper = mount(ClassificationLegend, { props: { visibility, counts } })
+    const rows = wrapper.findAll('li')
+    expect(rows.map((row) => row.get('.code').text())).toEqual(['2', '3', '9', '12'])
+    expect(rows[2]!.text()).toContain('166k')
+
+    await wrapper.get('.more').trigger('click')
+    expect(wrapper.findAll('li').length).toBe(CLASSIFICATION_LEGEND.length)
+  })
+
+  it('toggles a class on click and shows only it on Alt + click', async () => {
+    const wrapper = mount(ClassificationLegend, { props: { visibility, counts } })
+    await wrapper.findAll('li button')[2]!.trigger('click')
+    expect(lastEmitted(wrapper)).toEqual({ hidden: [9], hideOthers: false })
+
+    await wrapper.findAll('li button')[0]!.trigger('click', { altKey: true })
+    const solo = lastEmitted(wrapper)
+    expect(solo.hidden).not.toContain(2)
+    expect(solo.hidden).toContain(9)
+    expect(solo.hideOthers).toBe(true)
+  })
+
+  it('shows only a class after a long press, without toggling it on release', async () => {
+    vi.useFakeTimers()
+    const wrapper = mount(ClassificationLegend, { props: { visibility, counts } })
+    const row = wrapper.findAll('li button')[3]!
+    await row.trigger('pointerdown')
+    vi.advanceTimersByTime(600)
+    await row.trigger('click')
+    vi.useRealTimers()
+
+    expect(wrapper.emitted('update:visibility')).toHaveLength(1)
+    expect(lastEmitted(wrapper).hidden).not.toContain(12)
+    expect(lastEmitted(wrapper).hidden).toContain(2)
+  })
+
+  it('marks hidden rows and offers Show all', async () => {
+    const wrapper = mount(ClassificationLegend, {
+      props: { visibility: { hidden: [9], hideOthers: false }, counts },
+    })
+    const water = wrapper.findAll('li')[2]!
+    expect(water.classes()).toContain('off')
+    expect(water.get('button').attributes('aria-pressed')).toBe('false')
+
+    await wrapper.get('[data-testid="legend-show-all"]').trigger('click')
+    expect(lastEmitted(wrapper)).toEqual({ hidden: [], hideOthers: false })
   })
 })

@@ -2,7 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 
 import { installAuth, LoginPage } from '@/features/auth'
 import { UploadPage } from '@/features/upload'
-import { ViewerPage } from '@/features/viewer'
+import ViewerPage from '@/features/viewer/ViewerPage.vue'
 
 export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/upload' },

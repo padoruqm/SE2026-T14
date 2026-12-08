@@ -6,7 +6,7 @@ export interface ClassificationLegendEntry {
   color: string
 }
 
-type Rgb = readonly [number, number, number]
+export type Rgb = readonly [number, number, number]
 
 // Copied from Potree 1.8.2 `ClassificationScheme.DEFAULT`, which the points are drawn with.
 // Classes missing here (10, 11, 17, ...) are drawn in its `DEFAULT` colour.
@@ -49,12 +49,29 @@ const CLASSES: readonly [number, string][] = [
   [9, 'Water'],
   [10, 'Rail'],
   [11, 'Road surface'],
-  [12, 'Overlap (reserved)'],
+  [12, 'Overlap'],
+  [13, 'Wire guard (shield)'],
+  [14, 'Wire conductor (phase)'],
+  [15, 'Transmission tower'],
+  [16, 'Wire-structure connector'],
   [17, 'Bridge deck'],
   [18, 'High noise'],
 ]
 
-// The metadata does not say which classes a file really contains, so every standard class is listed.
+/** The ASPRS standard classes (LAS 1.4 R15 Table 17); 19 and up are reserved or user defined. */
+export const STANDARD_CLASS_CODES: readonly number[] = CLASSES.map(([code]) => code)
+
+/** The colour Potree draws `code` in, as fractions; classes it has no colour for get its default. */
+export function potreeClassColor(code: number): Rgb {
+  return POTREE_COLORS[code] ?? POTREE_FALLBACK_COLOR
+}
+
+/** Potree's default colour has an alpha of 0.5, its class colours 1 (any alpha above 0 draws). */
+export function potreeClassAlpha(code: number): number {
+  return code in POTREE_COLORS ? 1 : 0.5
+}
+
+// Every standard class is listed; the legend puts the classes a site really contains first.
 export const CLASSIFICATION_LEGEND: readonly ClassificationLegendEntry[] = [
   ...CLASSES.map(([code, label]) => ({
     code,

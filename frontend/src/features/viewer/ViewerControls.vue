@@ -2,14 +2,28 @@
 import AppIcon from '@/shared/AppIcon.vue'
 
 import { COLOR_MODE_OPTIONS, type ColorMode } from './colorModes'
+import { COLOR_RAMPS, type ColorRamp } from './colorRamps'
+import { SCENE_BACKGROUNDS, type SceneBackground } from './sceneBackground'
+import { POINT_BUDGETS } from './viewerSettings'
 
 const pointSize = defineModel<number>('pointSize', { required: true })
 const colorMode = defineModel<ColorMode>('colorMode', { required: true })
+const pointBudget = defineModel<number>('pointBudget', { required: true })
+const colorRamp = defineModel<ColorRamp>('colorRamp', { required: true })
 
-withDefaults(defineProps<{ disabledColorModes?: ColorMode[] }>(), {
-  disabledColorModes: () => [],
-})
-defineEmits<{ resetView: [] }>()
+withDefaults(
+  defineProps<{
+    background: SceneBackground
+    statsOpen?: boolean
+    disabledColorModes?: ColorMode[]
+  }>(),
+  { statsOpen: false, disabledColorModes: () => [] },
+)
+defineEmits<{
+  resetView: []
+  toggleStats: []
+  'update:background': [background: SceneBackground]
+}>()
 </script>
 
 <template>
@@ -33,6 +47,38 @@ defineEmits<{ resetView: [] }>()
         </option>
       </select>
     </label>
+    <label v-if="colorMode === 'elevation'" class="control">
+      <span class="control-label">Ramp</span>
+      <select v-model="colorRamp">
+        <option v-for="ramp in COLOR_RAMPS" :key="ramp.id" :value="ramp.id">
+          {{ ramp.label }}
+        </option>
+      </select>
+    </label>
+    <label class="control">
+      <span class="control-label">Points</span>
+      <select v-model.number="pointBudget">
+        <option v-for="budget in POINT_BUDGETS" :key="budget.value" :value="budget.value">
+          {{ budget.label }}
+        </option>
+      </select>
+    </label>
+    <label class="control">
+      <span class="control-label">Background</span>
+      <select
+        :value="background"
+        @change="
+          $emit('update:background', ($event.target as HTMLSelectElement).value as SceneBackground)
+        "
+      >
+        <option v-for="option in SCENE_BACKGROUNDS" :key="option.id" :value="option.id">
+          {{ option.label }}
+        </option>
+      </select>
+    </label>
+    <button type="button" :aria-pressed="statsOpen" @click="$emit('toggleStats')">
+      FPS and memory
+    </button>
     <button type="button" @click="$emit('resetView')">
       <AppIcon name="reset" />
       Reset view

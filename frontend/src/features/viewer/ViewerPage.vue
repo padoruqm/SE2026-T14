@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import {
+  CropOverlay,
   CropPanel,
   CropRequest,
   useCropRequest,
@@ -11,7 +12,14 @@ import {
   type CropOutputFormat,
 } from '@/features/crop'
 import type { Vec3 } from '@/features/measure'
-import { MeasurePanel, distanceUnit, formatLength, useMeasure } from '@/features/measure'
+import PerfOverlay from '@/features/editor/PerfOverlay.vue'
+import {
+  MeasureOverlay,
+  MeasurePanel,
+  distanceUnit,
+  formatLength,
+  useMeasure,
+} from '@/features/measure'
 import AppIcon from '@/shared/AppIcon.vue'
 import EmptyState from '@/shared/EmptyState.vue'
 import ErrorState from '@/shared/ErrorState.vue'
@@ -26,13 +34,19 @@ import ViewerCanvas from './ViewerCanvas.vue'
 import ViewerControls from './ViewerControls.vue'
 import ViewerSidePanel, { type SidePanelTab } from './ViewerSidePanel.vue'
 import { checkWebGL } from './checkWebGL'
+import { allVisible, type ClassCounts, type ClassVisibility } from './classVisibility'
+import { DEFAULT_COLOR_RAMP, type ColorRamp } from './colorRamps'
 import {
   disabledColorModes,
   selectDefaultColorMode,
   type ColorMode,
   type PointAttributeInfo,
 } from './colorModes'
+import { LIGHT_POINT_BUDGET, lightBudgetReason, readDevice } from './deviceProfile'
+import type { PotreeViewerHandle } from './potreeViewer'
+import { useSceneBackground } from './sceneBackground'
 import { usePointCloudMetadata } from './usePointCloudMetadata'
+import { STANDARD_POINT_BUDGET } from './viewerSettings'
 
 const props = defineProps<{ id: string }>()
 
@@ -58,6 +72,17 @@ const unavailableColorModes = computed(() =>
   pointAttributes.value ? disabledColorModes(pointAttributes.value) : [],
 )
 const canvas = useTemplateRef('canvas')
+// A touch device reporting 4 GB of memory or less starts on the light budget; where memory
+// is not reported the standard one is kept. Either can be changed in the toolbar.
+const settings = reactive<{ pointBudget: number; colorRamp: ColorRamp }>({
+  pointBudget: lightBudgetReason(readDevice()) ? LIGHT_POINT_BUDGET : STANDARD_POINT_BUDGET,
+  colorRamp: DEFAULT_COLOR_RAMP,
+})
+const { background, set: setBackground } = useSceneBackground()
+const classVisibility = ref<ClassVisibility>(allVisible())
+const classCounts = ref<ClassCounts | null>(null)
+const statsOpen = ref(false)
+const handle = shallowRef<PotreeViewerHandle | null>(null)
 const { active, points, coordinates, measurement, confirmingClear, ...measure } = useMeasure()
 const crs = computed(() => pointCloud.value?.metadata.crs ?? null)
 const measureLabel = computed(() =>
@@ -101,6 +126,8 @@ watch(
   () => {
     pointAttributes.value = null
     chosenColorMode.value = null
+    classVisibility.value = allVisible()
+    classCounts.value = null
     measure.reset()
     crop.stopPicking()
     crop.clear()
@@ -115,6 +142,50 @@ function onPick(point: Vec3): void {
   if (active.value) measure.addPoint(point)
   else crop.addCorner(point)
 }
+
+// Measure and crop pick points through the viewer handle; their markers are drawn
+// over the canvas and placed again after each frame while there is something to draw.
+const viewVersion = ref(0)
+let stopPicking: (() => void) | null = null
+let stopUpdates: (() => void) | null = null
+
+function project(point: Vec3) {
+  return handle.value?.project(point) ?? { x: NaN, y: NaN, visible: false }
+}
+
+function syncPicking(): void {
+  stopPicking?.()
+  stopPicking = null
+  if (handle.value && (active.value || crop.picking.value))
+    stopPicking = handle.value.enableMeasure(onPick)
+}
+
+function syncUpdates(): void {
+  stopUpdates?.()
+  stopUpdates = null
+  if (handle.value && (points.value.length > 0 || cropOutline.value || crop.corners.value.length))
+    stopUpdates = handle.value.onUpdate(() => (viewVersion.value += 1))
+}
+
+function onReady(ready: PotreeViewerHandle): void {
+  handle.value = ready
+  syncPicking()
+  syncUpdates()
+}
+
+function onRelease(): void {
+  stopPicking?.()
+  stopUpdates?.()
+  stopPicking = stopUpdates = null
+  handle.value = null
+}
+
+watch(() => active.value || crop.picking.value, syncPicking)
+watch(
+  () => points.value.length > 0 || !!cropOutline.value || crop.corners.value.length > 0,
+  syncUpdates,
+)
+onBeforeUnmount(onRelease)
 const url = computed(() => `${apiBaseUrl}/api/pointcloud/${props.id}/viewer/metadata.json`)
 const notFound = computed(() => state.value === 'error' && errorKind.value === 'notFound')
 const conversionFailed = computed(() => pointCloud.value?.status === 'failed')
@@ -169,7 +240,13 @@ const unavailable = computed(
         <ViewerControls
           v-model:point-size="pointSize"
           v-model:color-mode="colorMode"
+          v-model:point-budget="settings.pointBudget"
+          v-model:color-ramp="settings.colorRamp"
+          :background="background"
+          :stats-open="statsOpen"
           :disabled-color-modes="unavailableColorModes"
+          @update:background="setBackground"
+          @toggle-stats="statsOpen = !statsOpen"
           @reset-view="canvas?.resetView()"
         />
         <button
@@ -193,14 +270,25 @@ const unavailable = computed(
             :url="url"
             :point-size="pointSize"
             :color-mode="colorMode"
-            :measuring="active"
-            :picking="crop.picking.value"
-            :crop-bounds="cropOutline"
-            :crop-corners="crop.corners.value"
-            :measure-points="points"
-            :measure-label="measureLabel"
-            @pick="onPick"
+            :settings="settings"
+            :background="background"
+            :class-visibility="classVisibility"
+            @ready="onReady"
+            @release="onRelease"
             @loaded="pointAttributes = $event"
+            @class-counts="classCounts = $event"
+          />
+          <CropOverlay
+            :bounds="cropOutline"
+            :corners="crop.corners.value"
+            :project="project"
+            :version="viewVersion"
+          />
+          <MeasureOverlay
+            :points="points"
+            :project="project"
+            :version="viewVersion"
+            :label="measureLabel"
           />
           <div v-if="state === 'empty'" class="viewer-notice">
             <EmptyState
@@ -209,7 +297,10 @@ const unavailable = computed(
             />
           </div>
           <div v-if="colorMode === 'classification'" class="viewer-legend">
-            <ClassificationLegend />
+            <ClassificationLegend v-model:visibility="classVisibility" :counts="classCounts" />
+          </div>
+          <div v-if="statsOpen" class="viewer-stats">
+            <PerfOverlay :handle="handle" @close="statsOpen = false" />
           </div>
         </div>
 
@@ -353,6 +444,13 @@ const unavailable = computed(
   position: absolute;
   bottom: var(--space-3);
   left: var(--space-3);
+  z-index: 2;
+}
+
+.viewer-stats {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
   z-index: 2;
 }
 

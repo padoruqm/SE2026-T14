@@ -38,7 +38,11 @@ function handle(): PotreeViewerHandle {
     enableMeasure: vi.fn<PotreeViewerHandle['enableMeasure']>(() => () => {}),
     project: vi.fn<PotreeViewerHandle['project']>(() => ({ x: 0, y: 0, visible: false })),
     onUpdate: vi.fn<PotreeViewerHandle['onUpdate']>(() => () => {}),
-  } as PotreeViewerHandle
+    applySettings: vi.fn<PotreeViewerHandle['applySettings']>(),
+    setBackground: vi.fn<PotreeViewerHandle['setBackground']>(),
+    setClassVisibility: vi.fn<PotreeViewerHandle['setClassVisibility']>(),
+    getCamera: vi.fn<PotreeViewerHandle['getCamera']>(() => null),
+  } as unknown as PotreeViewerHandle
 }
 
 async function mountPage() {
@@ -129,6 +133,52 @@ describe('ViewerPage states', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(mountPotreeViewer).toHaveBeenCalledOnce()
+  })
+})
+
+describe('ViewerPage point budget', () => {
+  /** A touch screen as the main pointer, reporting `memoryGb` (undefined: not reported). */
+  function touchDevice(memoryGb: number | undefined) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn<(query: string) => Partial<MediaQueryList>>((query) => ({
+        matches: query === '(pointer: coarse)',
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    )
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true })
+    Object.defineProperty(navigator, 'deviceMemory', { value: memoryGb, configurable: true })
+  }
+
+  async function startingBudget() {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(200, pointCloud())))
+    await mountPage()
+    return vi.mocked(mountPotreeViewer).mock.calls[0]![4]?.settings?.pointBudget
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'maxTouchPoints')
+    Reflect.deleteProperty(navigator, 'deviceMemory')
+  })
+
+  it('starts a low-memory touch device on the light budget', async () => {
+    touchDevice(4)
+
+    expect(await startingBudget()).toBe(300_000)
+  })
+
+  it('keeps the standard budget when the device does not report its memory', async () => {
+    touchDevice(undefined)
+
+    expect(await startingBudget()).toBe(1_000_000)
+  })
+
+  it('keeps the standard budget on a touch device with more than 4 GB', async () => {
+    touchDevice(8)
+
+    expect(await startingBudget()).toBe(1_000_000)
   })
 })
 

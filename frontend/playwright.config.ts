@@ -5,9 +5,13 @@ const PORT = Number(process.env.E2E_PORT ?? 5173)
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
+  // Each worker renders WebGL in software; a dozen at once starve each other and time out.
+  workers: 4,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
+  // CI runners render WebGL in software on two cores; the first 3D view takes ~10 s there.
+  expect: { timeout: process.env.CI ? 20_000 : 5_000 },
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     trace: 'retain-on-failure',
