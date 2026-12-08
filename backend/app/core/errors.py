@@ -85,6 +85,12 @@ class ConflictError(AppError):
     message = "The request conflicts with the current state of the resource"
 
 
+class ObjectStoreUnavailableError(AppError):
+    status_code = 503
+    code = "OBJECT_STORE_UNAVAILABLE"
+    message = "The object storage service is unavailable"
+
+
 class UnauthenticatedError(AppError):
     status_code = 401
     code = "UNAUTHENTICATED"

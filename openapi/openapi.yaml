@@ -1064,6 +1064,7 @@ components:
         - FORBIDDEN
         - LOCKED
         - NOT_LOCK_HOLDER
+        - OBJECT_STORE_UNAVAILABLE
         - INTERNAL_ERROR
 
     ErrorResponse:
