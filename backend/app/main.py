@@ -5,8 +5,10 @@ from fastapi import Depends, FastAPI
 from app.api.auth import router as auth_router
 from app.api.datasets import router as datasets_router
 from app.api.deps import current_user
+from app.api.inspect import router as inspect_router
 from app.api.jobs import router as jobs_router
 from app.api.projects import router as projects_router
+from app.api.tiles import router as tiles_router
 from app.api.viewer import router as viewer_router
 from app.core.clock import Clock, utc_now
 from app.core.config import Settings
@@ -79,6 +81,8 @@ def create_app(
     protected = [Depends(current_user)]
     app.include_router(auth_router)
     app.include_router(projects_router, dependencies=protected)
+    app.include_router(inspect_router, dependencies=protected)
+    app.include_router(tiles_router, dependencies=protected)
     app.include_router(datasets_router, dependencies=protected)
     app.include_router(jobs_router, dependencies=protected)
     app.include_router(viewer_router, dependencies=protected)

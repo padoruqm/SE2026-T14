@@ -38,6 +38,8 @@ class ProjectsApiTest(unittest.TestCase):
                 "status",
                 "tileCount",
                 "siteCount",
+                "defaultLayerId",
+                "layers",
                 "updatedAt",
                 "createdBy",
                 "lock",
@@ -47,12 +49,14 @@ class ProjectsApiTest(unittest.TestCase):
         self.assertTrue(project["id"].startswith("prj_"))
         self.assertEqual("North block", project["name"])
         self.assertEqual(
-            (None, "draft", 0, 0, "alice", None),
+            (None, "draft", 0, 0, None, [], "alice", None),
             (
                 project["crs"],
                 project["status"],
                 project["tileCount"],
                 project["siteCount"],
+                project["defaultLayerId"],
+                project["layers"],
                 project["createdBy"],
                 project["lock"],
             ),
@@ -168,11 +172,16 @@ class ProjectsApiTest(unittest.TestCase):
         project = self._create()
         db = connect(self.root / "app.db")
         self.addCleanup(db.close)
-        db.executescript(
-            "CREATE TABLE tiles (id TEXT, project_id TEXT);"
-            "CREATE TABLE sites (id TEXT, project_id TEXT);"
+        db.execute(
+            "INSERT INTO tiles (id, project_id, filename, size_bytes, point_count, crs, "
+            "min_x, min_y, min_z, max_x, max_y, max_z, year, created_at) "
+            "VALUES ('t1', ?, 'one.las', 100, 10, 'EPSG:4326', 174, -37, 0, 175, -36, 1, "
+            "2024, '2026-12-02T10:00:00Z'), "
+            "('t2', ?, 'two.las', 100, 10, 'EPSG:4326', 175, -37, 0, 176, -36, 1, "
+            "2024, '2026-12-02T10:00:01Z')",
+            (project["id"], project["id"]),
         )
-        db.execute("INSERT INTO tiles VALUES ('t1', ?), ('t2', ?)", (project["id"],) * 2)
+        db.execute("CREATE TABLE sites (id TEXT, project_id TEXT)")
         db.execute("INSERT INTO sites VALUES ('s1', ?)", (project["id"],))
 
         listed = self.viewer.get("/api/projects").json()[0]

@@ -29,6 +29,16 @@ class LockResponse(BaseModel):
         return cls(heldBy=lock.held_by, expiresAt=to_iso(lock.expires_at))
 
 
+class ProjectLayerResponse(BaseModel):
+    id: str
+    label: str
+    crs: str
+    tileCount: int
+    pointCount: int
+    areaKm2: float
+    isDefault: bool
+
+
 class ProjectResponse(BaseModel):
     id: str
     name: str
@@ -36,6 +46,8 @@ class ProjectResponse(BaseModel):
     status: ProjectStatus
     tileCount: int
     siteCount: int
+    defaultLayerId: str | None
+    layers: list[ProjectLayerResponse]
     updatedAt: str
     createdBy: str = Field(description="Username of the creator")
     lock: LockResponse | None
@@ -49,6 +61,8 @@ class ProjectResponse(BaseModel):
             status=project.status,  # type: ignore[arg-type]
             tileCount=project.tile_count,
             siteCount=project.site_count,
+            defaultLayerId=project.default_layer_id,
+            layers=project.layers,
             updatedAt=project.updated_at,
             createdBy=project.created_by,
             lock=LockResponse.from_lock(project.lock) if project.lock else None,
@@ -147,7 +161,7 @@ def update_project(
 def delete_project(
     project_id: str, request: Request, db: sqlite3.Connection = Depends(get_db)
 ) -> Response:
-    service.delete_project(db, project_id, request.app.state.settings.storage_root)
+    service.delete_project(db, project_id, request.app.state.storage)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

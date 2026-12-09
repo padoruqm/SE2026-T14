@@ -45,6 +45,11 @@ class ParseLasMetadataTest(unittest.TestCase):
 
         self.assertEqual(5_000_000_000, parse_las_metadata(las).point_count)
 
+    def test_reads_creation_year_from_the_header(self) -> None:
+        las = build_las(creation_year=2024)
+
+        self.assertEqual(2024, parse_las_metadata(las).year)
+
     def test_reads_epsg_from_the_geotiff_key_directory(self) -> None:
         keys = geotiff_key_directory((1024, 1), (3072, 32648))
         las = build_las(vlrs=(Vlr(PROJECTION, 34735, keys),))

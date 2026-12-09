@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import shutil
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from pathlib import Path
 from uuid import uuid4
 
 from app.core.clock import from_iso, to_iso
@@ -15,6 +13,8 @@ from app.core.errors import (
 )
 from app.db import transaction
 from app.services.auth import User
+from app.services.footprints import layer_summaries, project_layers
+from app.storage.local import LocalDatasetStorage
 
 _PROJECT_SELECT = (
     "SELECT p.id, p.name, p.crs, p.status, p.created_at, p.updated_at, "
@@ -42,6 +42,8 @@ class Project:
     status: str
     tile_count: int
     site_count: int
+    default_layer_id: str | None
+    layers: list[dict[str, object]]
     created_by: str
     created_at: str
     updated_at: str
@@ -65,13 +67,17 @@ def _project(connection: sqlite3.Connection, row: sqlite3.Row, now: datetime) ->
         expires_at = from_iso(row["lock_expires_at"])
         if expires_at > now:
             lock = Lock(row["lock_holder"], row["lock_user_id"], expires_at)
+    layers = project_layers(connection, row["id"])
+    default_layer = next((layer for layer in layers if layer.is_default), None)
     return Project(
         id=row["id"],
         name=row["name"],
-        crs=row["crs"],
+        crs=default_layer.crs if default_layer else row["crs"],
         status=row["status"],
         tile_count=_count(connection, "tiles", row["id"]),
         site_count=_count(connection, "sites", row["id"]),
+        default_layer_id=default_layer.id if default_layer else None,
+        layers=layer_summaries(layers),
         created_by=row["created_by"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
@@ -120,10 +126,12 @@ def update_project(
     return get_project(connection, project_id, now)
 
 
-def delete_project(connection: sqlite3.Connection, project_id: str, storage_root: Path) -> None:
+def delete_project(
+    connection: sqlite3.Connection, project_id: str, storage: LocalDatasetStorage
+) -> None:
+    storage.discard_project(project_id)
     with transaction(connection):
         connection.execute("DELETE FROM projects WHERE id = ?", (project_id,))
-    shutil.rmtree(storage_root / "projects" / project_id, ignore_errors=True)
 
 
 def _live_lock(

@@ -146,6 +146,112 @@ class LocalDatasetStorage:
             await asyncio.to_thread(self.prune_cache)
         return destination, size
 
+    async def save_tile(
+        self,
+        project_id: str,
+        tile_id: str,
+        suffix: str,
+        chunks: AsyncIterator[bytes],
+    ) -> tuple[Path, int]:
+        if not _DATASET_ID.fullmatch(project_id) or not _DATASET_ID.fullmatch(tile_id):
+            raise InvalidStorageKeyError("Invalid project or tile id")
+        if suffix.lower() not in {".las", ".laz"}:
+            raise InvalidStorageKeyError("Invalid tile file suffix")
+
+        projects_root = self._root / "projects"
+        if projects_root.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+        project_directory = self._root / "projects" / project_id
+        if project_directory.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+        directory = project_directory / "tiles"
+        directory.mkdir(parents=True, exist_ok=True)
+        if directory.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+        destination = directory / f"{tile_id}{suffix.lower()}"
+        partial = directory / f"{tile_id}{suffix.lower()}.part"
+        if destination.exists() or destination.is_symlink() or partial.is_symlink():
+            raise InvalidStorageKeyError("A tile already exists at this storage key")
+        self.ensure_free()
+        size = 0
+        try:
+            with partial.open("xb") as output:
+                async for chunk in chunks:
+                    size += len(chunk)
+                    if size > self._max_upload_bytes:
+                        raise UploadTooLargeError
+                    output.write(chunk)
+            partial.replace(destination)
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
+
+        if self._objects is not None:
+            try:
+                await asyncio.to_thread(self._push, destination)
+                await asyncio.to_thread(self.prune_cache)
+            except BaseException:
+                destination.unlink(missing_ok=True)
+                raise
+        return destination, size
+
+    def tile_path(self, project_id: str, tile_id: str) -> Path | None:
+        if not _DATASET_ID.fullmatch(project_id) or not _DATASET_ID.fullmatch(tile_id):
+            return None
+        directory = self._root / "projects" / project_id / "tiles"
+        if (self._root / "projects").is_symlink() or (
+            self._root / "projects" / project_id
+        ).is_symlink():
+            return None
+        if directory.is_symlink():
+            return None
+        if directory.is_dir():
+            for path in sorted(directory.glob(f"{tile_id}.*")):
+                if (
+                    path.suffix.lower() in {".las", ".laz"}
+                    and path.is_file()
+                    and not path.is_symlink()
+                ):
+                    return self._touch(path)
+        if self._objects is None:
+            return None
+        prefix = f"projects/{project_id}/tiles/{tile_id}."
+        for key in sorted(self._objects.list(prefix)):
+            suffix = posixpath.splitext(key)[1].lower()
+            if suffix not in {".las", ".laz"}:
+                continue
+            path = self._root / key
+            if path.is_symlink():
+                return None
+            if self._pull(path):
+                self.prune_cache()
+                return self._touch(path)
+        return None
+
+    def discard_tile(self, project_id: str, tile_id: str) -> None:
+        if not _DATASET_ID.fullmatch(project_id) or not _DATASET_ID.fullmatch(tile_id):
+            return
+        directory = self._root / "projects" / project_id / "tiles"
+        if (self._root / "projects").is_symlink() or (
+            self._root / "projects" / project_id
+        ).is_symlink():
+            return
+        if directory.is_dir() and not directory.is_symlink():
+            for path in directory.glob(f"{tile_id}.*"):
+                if path.is_file() or path.is_symlink():
+                    path.unlink(missing_ok=True)
+        self._forget_prefix(f"projects/{project_id}/tiles/{tile_id}.")
+
+    def discard_project(self, project_id: str) -> None:
+        if not _DATASET_ID.fullmatch(project_id):
+            return
+        directory = self._root / "projects" / project_id
+        if directory.is_symlink():
+            directory.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(directory, ignore_errors=True)
+        self._forget_prefix(f"projects/{project_id}/")
+
     def _local_upload(self, dataset_id: str) -> Path | None:
         if not _DATASET_ID.fullmatch(dataset_id) or not self._upload_root.is_dir():
             return None
@@ -390,33 +496,45 @@ class LocalDatasetStorage:
     def discard_staging_dir(self, staging: Path) -> None:
         shutil.rmtree(staging, ignore_errors=True)
 
-    def _cached_inputs(self) -> list[Path]:
-        files = list(self._upload_root.glob("*")) if self._upload_root.is_dir() else []
-        return [
-            path
-            for path in files
-            if path.is_file()
-            and not path.is_symlink()
-            and path.suffix.lower() not in _RESERVED_SUFFIXES
-        ]
+    def _cached_objects(self) -> list[tuple[Path, str]]:
+        cached: list[tuple[Path, str]] = []
+        if self._upload_root.is_dir():
+            cached.extend(
+                (path, self._key(path))
+                for path in self._upload_root.glob("*")
+                if path.is_file()
+                and not path.is_symlink()
+                and path.suffix.lower() not in _RESERVED_SUFFIXES
+            )
+        projects_root = self._root / "projects"
+        if projects_root.is_dir() and not projects_root.is_symlink():
+            cached.extend(
+                (path, self._key(path))
+                for path in projects_root.glob("*/tiles/*")
+                if path.is_file()
+                and not path.is_symlink()
+                and path.suffix.lower() in {".las", ".laz"}
+            )
+        return cached
 
     def prune_cache(self) -> int:
-        """Prune old local upload copies already stored in the object store."""
+        """Prune old local copies already stored in the object store."""
         if self._objects is None or self._cache_max_bytes is None:
             return 0
-        files = [(path, path.stat()) for path in self._cached_inputs()]
-        total = sum(stat.st_size for _, stat in files)
+        files = [(path, key, path.stat()) for path, key in self._cached_objects()]
+        total = sum(stat.st_size for _, _, stat in files)
         if total <= self._cache_max_bytes:
             return 0
         remote = self._objects.list("uploads/")
+        remote.update(self._objects.list("projects/"))
         freed = 0
         now = time.time()
-        for path, stat in sorted(files, key=lambda item: item[1].st_mtime):
+        for path, key, stat in sorted(files, key=lambda item: item[2].st_mtime):
             if total - freed <= self._cache_max_bytes:
                 break
             if now - stat.st_mtime < _PRUNE_GRACE_SECONDS:
                 continue
-            if remote.get(self._key(path)) != stat.st_size:
+            if remote.get(key) != stat.st_size:
                 continue
             path.unlink(missing_ok=True)
             freed += stat.st_size

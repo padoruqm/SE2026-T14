@@ -57,6 +57,7 @@ class LasMetadata:
     point_count: int
     bounds: LasBounds
     crs: str | None
+    year: int | None = None
 
 
 def required_head_length(head: bytes) -> int:
@@ -99,10 +100,12 @@ def parse_las_metadata(head: bytes) -> LasMetadata:
         raise InvalidPointCloudError()
 
     vlr_count = struct.unpack_from("<I", head, 100)[0]
+    creation_year = struct.unpack_from("<H", head, 92)[0]
     return LasMetadata(
         point_count=point_count,
         bounds=LasBounds(min_x, min_y, min_z, max_x, max_y, max_z),
         crs=_read_crs(head, header_size, vlr_count),
+        year=creation_year if 1 <= creation_year <= 9999 else None,
     )
 
 

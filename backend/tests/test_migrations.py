@@ -21,13 +21,13 @@ class MigrationsTest(unittest.TestCase):
         (self.migrations / name).write_text(sql, encoding="utf-8")
 
     def test_the_foundation_migration_creates_the_spec_tables(self) -> None:
-        self.assertEqual([1], migrate(self.db_path))
+        self.assertEqual([1, 2], migrate(self.db_path))
 
         db = connect(self.db_path)
         self.addCleanup(db.close)
         columns = {
             table: [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
-            for table in ("users", "sessions", "projects", "project_locks")
+            for table in ("users", "sessions", "projects", "project_locks", "tiles")
         }
         self.assertEqual(
             ["id", "username", "password_hash", "role", "created_at"], columns["users"]
@@ -40,6 +40,25 @@ class MigrationsTest(unittest.TestCase):
         self.assertEqual(
             ["project_id", "user_id", "acquired_at", "heartbeat_at", "expires_at"],
             columns["project_locks"],
+        )
+        self.assertEqual(
+            [
+                "id",
+                "project_id",
+                "filename",
+                "size_bytes",
+                "point_count",
+                "crs",
+                "min_x",
+                "min_y",
+                "min_z",
+                "max_x",
+                "max_y",
+                "max_z",
+                "year",
+                "created_at",
+            ],
+            columns["tiles"],
         )
 
     def test_the_schema_enforces_roles_statuses_and_foreign_keys(self) -> None:
@@ -63,7 +82,7 @@ class MigrationsTest(unittest.TestCase):
         db = connect(self.db_path)
         self.addCleanup(db.close)
         rows = db.execute("SELECT version, name FROM schema_migrations").fetchall()
-        self.assertEqual([(1, "foundation")], [tuple(r) for r in rows])
+        self.assertEqual([(1, "foundation"), (2, "tiles")], [tuple(r) for r in rows])
 
     def test_files_are_applied_in_numeric_order_and_each_only_once(self) -> None:
         self._write("0002_second.sql", "INSERT INTO log VALUES ('second');")

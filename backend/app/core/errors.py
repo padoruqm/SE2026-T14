@@ -55,6 +55,18 @@ class InvalidPointCloudError(AppError):
     message = "The uploaded file is not a supported point cloud"
 
 
+class CrsRequiredError(AppError):
+    status_code = 422
+    code = "CRS_REQUIRED"
+    message = "The LAS/LAZ file must declare a coordinate reference system"
+
+
+class DuplicateTileError(AppError):
+    status_code = 409
+    code = "DUPLICATE_TILE"
+    message = "A tile with this filename already exists in the project"
+
+
 class NotFoundError(AppError):
     status_code = 404
     code = "NOT_FOUND"
