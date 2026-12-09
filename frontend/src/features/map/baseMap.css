@@ -1,0 +1,18 @@
+/* Leaflet 1.9 blends tiles with plus-lighter so that the half-covered pixels of two neighbours add
+   up; it leaves dark seams at fractional zoom here, and would brighten the one-pixel overlap of
+   seamlessTileLayer, so plain blending is used instead. */
+.leaflet-container .lz-seamless img.leaflet-tile {
+  mix-blend-mode: normal;
+}
+
+.lz-tile-label {
+  background: rgba(13, 17, 23, 0.78);
+  color: #f0f4f8;
+  border: none;
+  box-shadow: none;
+  font: 600 11px/1.2 var(--font-mono, monospace);
+  padding: 1px 4px;
+}
+.lz-tile-label::before {
+  display: none;
+}

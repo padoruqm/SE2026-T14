@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory } from 'vue-router'
+import { defineComponent, h } from 'vue'
+import { createMemoryHistory, useRoute } from 'vue-router'
 
 import { client } from '@/api/generated/client.gen'
 import { reportUnauthorized } from '@/api/unauthorized'
@@ -11,6 +12,16 @@ import App from '../App.vue'
 import { createAppRouter } from '../router'
 
 vi.mock('@/features/viewer/checkWebGL', () => ({ checkWebGL: vi.fn<() => boolean>(() => true) }))
+
+// The map page is tested on its own; here it only says where it is.
+vi.mock('@/features/home/MapHome.vue', () => ({
+  default: defineComponent({
+    setup() {
+      const route = useRoute()
+      return () => h('p', { 'data-page': 'map' }, `map ${route.fullPath}`)
+    },
+  }),
+}))
 
 const EDITOR = { id: 'usr_1', username: 'erin', role: 'editor' }
 const VIEWER = { id: 'usr_2', username: 'vic', role: 'viewer' }
@@ -65,12 +76,20 @@ afterEach(() => {
 })
 
 describe('app routing', () => {
-  it('redirects the root path to the upload page', async () => {
+  it('opens the map at the root', async () => {
     stubApi(EDITOR)
     const { router, wrapper } = await mountAt('/')
 
-    expect(router.currentRoute.value.fullPath).toBe('/upload')
-    expect(wrapper.text()).toContain('Upload point cloud')
+    expect(router.currentRoute.value.name).toBe('map')
+    expect(wrapper.find('[data-page="map"]').exists()).toBe(true)
+  })
+
+  it('keeps the project in view in the URL of the map', async () => {
+    stubApi(EDITOR)
+    const { router, wrapper } = await mountAt('/?project=prj_1')
+
+    expect(router.currentRoute.value.name).toBe('map')
+    expect(wrapper.get('[data-page="map"]').text()).toContain('/?project=prj_1')
   })
 
   it('renders the viewer placeholder with the dataset id', async () => {
@@ -91,7 +110,7 @@ describe('app routing', () => {
     expect(paths).toContain('/api/pointcloud/abc')
   })
 
-  it('shows the app name, the user and a main navigation with the upload link', async () => {
+  it('shows the app name, the user and a main navigation with the map and upload links', async () => {
     stubApi(EDITOR)
     const { wrapper } = await mountAt('/upload')
 
@@ -102,6 +121,7 @@ describe('app routing', () => {
     expect(header.find('button[aria-label="Log out"]').exists()).toBe(true)
     const nav = wrapper.get('nav[aria-label="Main"]')
     expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['Map', '/'],
       ['Upload', '/upload'],
     ])
     expect(wrapper.get('main').text()).toContain('Upload point cloud')
@@ -144,7 +164,7 @@ describe('auth guard', () => {
     stubApi(EDITOR)
     const { router } = await mountAt('/login?next=//evil.example')
 
-    expect(router.currentRoute.value.fullPath).toBe('/upload')
+    expect(router.currentRoute.value.fullPath).toBe('/')
   })
 
   it('sends the person to the login page when any API call answers 401', async () => {

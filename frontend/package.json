@@ -21,6 +21,8 @@
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {
+    "leaflet": "^1.9.4",
+    "leaflet-rotate": "^0.6.2",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1"
   },
@@ -31,6 +33,7 @@
     "@stoplight/prism-cli": "^5.16.0",
     "@tsconfig/node24": "^24.0.5",
     "@types/jsdom": "^30.0.0",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^24.13.4",
     "@vitejs/plugin-vue": "^6.0.8",
     "@vitest/eslint-plugin": "^1.6.27",

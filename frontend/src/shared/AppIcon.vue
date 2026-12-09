@@ -13,6 +13,14 @@ export type IconName =
   | 'eye'
   | 'eye-off'
   | 'close'
+  | 'back'
+  | 'check'
+  | 'pencil'
+  | 'files'
+  | 'fit'
+  | 'folder'
+  | 'grid'
+  | 'trash'
 
 defineProps<{ name: IconName; size?: number }>()
 
@@ -31,6 +39,14 @@ const PATHS: Record<IconName, string> = {
   'eye-off':
     'M2 12s4-7 10-7c2 0 3.8.8 5.3 1.9M22 12s-4 7-10 7c-2 0-3.8-.8-5.3-1.9M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18',
   close: 'M6 6l12 12M18 6 6 18',
+  back: 'M19 12H5M12 19l-7-7 7-7',
+  check: 'M20 6 9 17l-5-5',
+  pencil: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5Z',
+  files: 'M9 3h6l5 5v9H9zM15 3v5h5M5 7v14h11',
+  fit: 'M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3',
+  folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z',
+  grid: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
+  trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
 }
 </script>
 
