@@ -22,10 +22,6 @@ tags:
     description: Sign in, sign out and server limits
   - name: projects
     description: Projects and the editing lock
-  - name: tiles
-    description: Project tiles, survey layers and footprints
-  - name: inspect
-    description: Inspect LAS/LAZ headers before upload
   - name: upload
     description: Receive LAS/LAZ files
   - name: pointcloud
@@ -172,7 +168,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Limits"
               example:
-                maxUploadBytes: 536870912
+                maxUploadBytes: 104857600
                 jobTimeoutSeconds: 600
                 jobWorkers: 1
         "401":
@@ -204,8 +200,6 @@ paths:
                   status: draft
                   tileCount: 0
                   siteCount: 0
-                  defaultLayerId: null
-                  layers: []
                   updatedAt: "2026-12-02T10:00:00.000Z"
                   createdBy: alice
                   lock:
@@ -241,162 +235,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Unprocessable"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /api/inspect:
-    post:
-      tags: [inspect]
-      operationId: inspectFiles
-      summary: Inspect LAS/LAZ headers before upload
-      description: |
-        Accepts only the file headers and metadata, not point data. Each valid
-        file returns its WGS84 footprint, CRS and survey assignment. Files
-        without a CRS are reported with status `no_crs`.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/InspectRequest"
-      responses:
-        "200":
-          description: Per-file inspection results and survey layers
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/InspectResponse"
-        "401":
-          $ref: "#/components/responses/Unauthenticated"
-        "422":
-          $ref: "#/components/responses/Unprocessable"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /api/projects/{projectId}/tiles:
-    get:
-      tags: [tiles]
-      operationId: listTiles
-      summary: List a project's tiles
-      parameters:
-        - $ref: "#/components/parameters/ProjectId"
-      responses:
-        "200":
-          description: Tiles ordered by upload time
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Tile"
-        "401":
-          $ref: "#/components/responses/Unauthenticated"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/InternalError"
-    post:
-      tags: [tiles]
-      operationId: uploadTile
-      summary: Upload a LAS/LAZ tile (editor holding the project lock)
-      description: |
-        Streams the file to storage and publishes it only after the header,
-        CRS and size have been validated. Filenames are unique within a project.
-      parameters:
-        - $ref: "#/components/parameters/ProjectId"
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [file]
-              properties:
-                file:
-                  type: string
-                  contentEncoding: base64
-                  contentMediaType: application/octet-stream
-                  description: LAS/LAZ file with a declared coordinate reference system
-      responses:
-        "201":
-          description: Tile stored
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Tile"
-        "401":
-          $ref: "#/components/responses/Unauthenticated"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          description: Filename is already present or the project is locked
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "413":
-          $ref: "#/components/responses/FileTooLarge"
-        "415":
-          $ref: "#/components/responses/UnsupportedFileType"
-        "422":
-          description: Invalid LAS/LAZ or CRS is required
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /api/projects/{projectId}/tiles/{tileId}:
-    delete:
-      tags: [tiles]
-      operationId: deleteTile
-      summary: Delete a tile (editor holding the project lock)
-      parameters:
-        - $ref: "#/components/parameters/ProjectId"
-        - name: tileId
-          in: path
-          required: true
-          description: Opaque tile ID
-          schema:
-            type: string
-      responses:
-        "204":
-          description: Tile and stored file deleted
-        "401":
-          $ref: "#/components/responses/Unauthenticated"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Locked"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /api/projects/{projectId}/footprints:
-    get:
-      tags: [tiles]
-      operationId: getProjectFootprints
-      summary: Get project tile and survey footprints in WGS84
-      parameters:
-        - $ref: "#/components/parameters/ProjectId"
-      responses:
-        "200":
-          description: Tile and survey polygons for the project
-          content:
-            application/geo+json:
-              schema:
-                $ref: "#/components/schemas/FootprintCollection"
-            application/json:
-              schema:
-                $ref: "#/components/schemas/FootprintCollection"
-        "401":
-          $ref: "#/components/responses/Unauthenticated"
-        "404":
-          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1039,7 +877,7 @@ components:
 
     Project:
       type: object
-      required: [id, name, crs, status, tileCount, siteCount, defaultLayerId, layers, updatedAt, createdBy, lock]
+      required: [id, name, crs, status, tileCount, siteCount, updatedAt, createdBy, lock]
       properties:
         id:
           type: string
@@ -1056,13 +894,6 @@ components:
         siteCount:
           type: integer
           minimum: 0
-        defaultLayerId:
-          type: [string, "null"]
-          description: ID of the default survey layer, or null when the project has no tiles
-        layers:
-          type: array
-          items:
-            $ref: "#/components/schemas/ProjectLayer"
         updatedAt:
           type: string
           format: date-time
@@ -1074,144 +905,6 @@ components:
             - $ref: "#/components/schemas/Lock"
             - type: "null"
           description: The live lease, or null when nobody holds the lock
-
-    ProjectLayer:
-      type: object
-      required: [id, label, crs, tileCount, pointCount, areaKm2, isDefault]
-      properties:
-        id: { type: string }
-        label: { type: string }
-        crs: { type: string }
-        tileCount: { type: integer, minimum: 0 }
-        pointCount: { type: integer, minimum: 0 }
-        areaKm2: { type: number, minimum: 0 }
-        isDefault: { type: boolean }
-
-    InspectRequest:
-      type: object
-      required: [files]
-      additionalProperties: false
-      properties:
-        files:
-          type: array
-          maxItems: 200
-          items:
-            type: object
-            required: [name, size, head]
-            additionalProperties: false
-            properties:
-              name: { type: string, minLength: 1, maxLength: 255 }
-              size: { type: integer, minimum: 0 }
-              head:
-                type: string
-                maxLength: 1398104
-                description: Base64-encoded LAS header and variable-length records
-
-    InspectResponse:
-      type: object
-      required: [files, layers]
-      properties:
-        files:
-          type: array
-          items:
-            $ref: "#/components/schemas/InspectedFile"
-        layers:
-          type: array
-          items:
-            $ref: "#/components/schemas/InspectedLayer"
-
-    InspectedFile:
-      type: object
-      required: [index, name, sizeBytes, status, error, pointCount, crs, footprint, layerId, layerLabel, overlaps]
-      properties:
-        index: { type: integer, minimum: 0 }
-        name: { type: string }
-        sizeBytes: { type: integer, minimum: 0 }
-        status:
-          type: string
-          enum: [ok, invalid, no_crs, unsupported, incomplete]
-        error: { type: [string, "null"] }
-        pointCount: { type: [integer, "null"], minimum: 0 }
-        crs: { type: [string, "null"] }
-        footprint:
-          type: [array, "null"]
-          items:
-            type: array
-            prefixItems:
-              - { type: number }
-              - { type: number }
-            minItems: 2
-            maxItems: 2
-        layerId: { type: [string, "null"] }
-        layerLabel: { type: [string, "null"] }
-        overlaps:
-          type: array
-          items:
-            type: object
-            required: [index, fraction]
-            properties:
-              index: { type: integer, minimum: 0 }
-              fraction: { type: number, minimum: 0, maximum: 1 }
-
-    InspectedLayer:
-      type: object
-      required: [id, label, crs, fileIndexes, pointCount, areaKm2, isDefault]
-      properties:
-        id: { type: string }
-        label: { type: string }
-        crs: { type: string }
-        fileIndexes:
-          type: array
-          items: { type: integer, minimum: 0 }
-        pointCount: { type: integer, minimum: 0 }
-        areaKm2: { type: number, minimum: 0 }
-        isDefault: { type: boolean }
-
-    Tile:
-      type: object
-      required: [id, filename, pointCount, sizeBytes]
-      properties:
-        id: { type: string }
-        filename: { type: string }
-        pointCount: { type: integer, minimum: 0 }
-        sizeBytes: { type: integer, minimum: 0 }
-        crs: { type: [string, "null"] }
-        year: { type: [integer, "null"] }
-        crsMatchesProject: { type: boolean }
-        layerId: { type: [string, "null"] }
-        layerLabel: { type: [string, "null"] }
-
-    FootprintCollection:
-      type: object
-      required: [type, features]
-      properties:
-        type: { type: string, const: FeatureCollection }
-        features:
-          type: array
-          items:
-            type: object
-            required: [type, geometry, properties]
-            properties:
-              type: { type: string, const: Feature }
-              geometry:
-                type: object
-                required: [type, coordinates]
-                properties:
-                  type: { type: string, const: Polygon }
-                  coordinates:
-                    type: array
-                    items:
-                      type: array
-                      items:
-                        type: array
-                        prefixItems:
-                          - { type: number }
-                          - { type: number }
-                        minItems: 2
-                        maxItems: 2
-              properties:
-                type: object
-                additionalProperties: true
 
     ProjectCreate:
       type: object
@@ -1372,8 +1065,6 @@ components:
         - LOCKED
         - NOT_LOCK_HOLDER
         - OBJECT_STORE_UNAVAILABLE
-        - CRS_REQUIRED
-        - DUPLICATE_TILE
         - INTERNAL_ERROR
 
     ErrorResponse:

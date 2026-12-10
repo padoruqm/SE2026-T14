@@ -1,31 +1,33 @@
 from __future__ import annotations
 
-from typing import Literal
+import base64
+import binascii
+from dataclasses import asdict
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
 
-from app.core.errors import ErrorResponse
-from app.services.inspect import InspectInput, inspect_files
+from app.api.datasets import Bounds
+from app.core.errors import InvalidRequestError
+from app.services.inspect import inspect_headers
 
 router = APIRouter(prefix="/api")
 
+MAX_FILES = 2000
+MAX_HEAD_BYTES = 1024 * 1024
 
-class InspectFileRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
+class InspectFile(BaseModel):
     name: str = Field(min_length=1, max_length=255)
-    size: int = Field(ge=0)
-    head: str = Field(max_length=1_398_104)
+    size: int | None = Field(default=None, ge=0)
+    head: str = Field(description="Base64 of the file's first bytes up to its point data")
 
 
 class InspectRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    files: list[InspectFileRequest] = Field(max_length=200)
+    files: list[InspectFile] = Field(max_length=MAX_FILES)
 
 
-class InspectedOverlap(BaseModel):
+class InspectOverlap(BaseModel):
     index: int
     fraction: float
 
@@ -33,15 +35,16 @@ class InspectedOverlap(BaseModel):
 class InspectedFileResponse(BaseModel):
     index: int
     name: str
-    sizeBytes: int
-    status: Literal["ok", "invalid", "no_crs", "unsupported", "incomplete"]
+    sizeBytes: int | None
+    status: str
     error: str | None
     pointCount: int | None
     crs: str | None
+    bounds: Bounds | None
     footprint: list[list[float]] | None
     layerId: str | None
     layerLabel: str | None
-    overlaps: list[InspectedOverlap]
+    overlaps: list[InspectOverlap]
 
 
 class InspectedLayerResponse(BaseModel):
@@ -59,13 +62,48 @@ class InspectResponse(BaseModel):
     layers: list[InspectedLayerResponse]
 
 
-@router.post(
-    "/inspect",
-    response_model=InspectResponse,
-    responses={401: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
-)
-def inspect(request_body: InspectRequest, request: Request) -> dict:
-    files = [
-        InspectInput(name=file.name, size=file.size, head=file.head) for file in request_body.files
-    ]
-    return inspect_files(files, request.app.state.settings.max_upload_bytes)
+@router.post("/inspect", response_model=InspectResponse)
+def inspect_files(body: InspectRequest) -> InspectResponse:
+    """Footprints, overlaps and survey layers of local files from their LAS headers
+    only (the browser sends each file's first bytes); nothing is stored."""
+    items: list[tuple[str, int | None, bytes]] = []
+    for position, item in enumerate(body.files):
+        try:
+            head = base64.b64decode(item.head, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise InvalidRequestError(["body", "files", position, "head"], "Not base64") from exc
+        if len(head) > MAX_HEAD_BYTES:
+            raise InvalidRequestError(["body", "files", position, "head"], "Header too long")
+        items.append((item.name, item.size, head))
+    files, layers = inspect_headers(items)
+    return InspectResponse(
+        files=[
+            InspectedFileResponse(
+                index=f.index,
+                name=f.name,
+                sizeBytes=f.size_bytes,
+                status=f.status,
+                error=f.error,
+                pointCount=f.point_count,
+                crs=f.crs,
+                bounds=Bounds(**asdict(f.bounds)) if f.bounds else None,
+                footprint=f.footprint,
+                layerId=f.layer_id,
+                layerLabel=f.layer_label,
+                overlaps=[InspectOverlap(index=i, fraction=fr) for i, fr in f.overlaps],
+            )
+            for f in files
+        ],
+        layers=[
+            InspectedLayerResponse(
+                id=layer.id,
+                label=layer.label,
+                crs=layer.crs,
+                fileIndexes=layer.file_indexes,
+                pointCount=layer.point_count,
+                areaKm2=layer.area_km2,
+                isDefault=layer.is_default,
+            )
+            for layer in layers
+        ],
+    )

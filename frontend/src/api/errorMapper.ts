@@ -52,16 +52,6 @@ const BY_CODE: Record<ErrorCode, MappedError> = {
     message: 'The file could not be read as a point cloud.',
     retryable: false,
   },
-  CRS_REQUIRED: {
-    kind: 'validation',
-    message: 'The file must declare a coordinate reference system.',
-    retryable: false,
-  },
-  DUPLICATE_TILE: {
-    kind: 'validation',
-    message: 'A tile with this filename already exists in the project.',
-    retryable: false,
-  },
   CONFLICT: {
     kind: 'processing',
     message: 'This point cloud is already being processed or has been processed.',

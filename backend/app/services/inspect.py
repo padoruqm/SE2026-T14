@@ -1,179 +1,125 @@
 from __future__ import annotations
 
-import base64
-import binascii
-from dataclasses import dataclass
-from pathlib import PurePosixPath, PureWindowsPath
-from typing import Any
+from dataclasses import dataclass, field
 
 from app.core.errors import InvalidPointCloudError
+from app.services.footprints import (
+    MIN_OVERLAP_FRACTION,
+    footprint_wgs84,
+    overlap_fraction,
+    ring_area_km2,
+)
 from app.services.las_metadata import (
     HEADER_PROBE_BYTES,
-    LasMetadata,
+    LasBounds,
     parse_las_metadata,
     required_head_length,
 )
-from app.services.tile_layers import (
-    SurveyTile,
-    build_survey_layers,
-    geometry_for_bounds,
-    overlap_fraction,
-)
+from app.services.tile_layers import LayerTile, default_layer, derive_layers, survey_key
 
-ALLOWED_SUFFIXES = frozenset({".las", ".laz"})
-MAX_INSPECT_HEAD_BYTES = 1024 * 1024
+_EXTENSIONS = (".copc.laz", ".laz", ".las")
 
 
-@dataclass(frozen=True, slots=True)
-class InspectInput:
+@dataclass(slots=True)
+class InspectedFile:
+    index: int
     name: str
-    size: int
-    head: str
+    size_bytes: int | None
+    status: str  # ok | invalid | no_crs | unsupported | incomplete
+    error: str | None = None
+    point_count: int | None = None
+    crs: str | None = None
+    bounds: LasBounds | None = None
+    footprint: list[list[float]] | None = None
+    layer_id: str | None = None
+    layer_label: str | None = None
+    overlaps: list[tuple[int, float]] = field(default_factory=list)
+    key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class InspectedTile:
-    source: InspectInput
-    metadata: LasMetadata
-    tile: SurveyTile
+class InspectedLayer:
+    id: str
+    label: str
+    crs: str
+    file_indexes: list[int]
+    point_count: int
+    area_km2: float
+    is_default: bool
 
 
-def inspect_files(files: list[InspectInput], max_upload_bytes: int) -> dict[str, Any]:
-    results: list[dict[str, Any]] = []
-    inspected: list[InspectedTile] = []
-
-    for index, file in enumerate(files):
-        result = _inspect_file(index, file, max_upload_bytes)
-        if isinstance(result, InspectedTile):
-            inspected.append(result)
-            results.append(_ok_result(result, index))
-        else:
-            results.append(result)
-
-    layers = build_survey_layers([item.tile for item in inspected])
-    by_id = {tile.tile.id: tile for tile in inspected}
-    layer_by_tile = {tile.id: layer for layer in layers for tile in layer.tiles}
-    geometry_by_id = {
-        item.tile.id: geometry_for_bounds(item.tile.bounds, item.tile.crs) for item in inspected
-    }
-
-    for index, result in enumerate(results):
-        if result["status"] != "ok":
-            continue
-        tile_id = f"inspect-{index}"
-        layer = layer_by_tile[tile_id]
-        result["layerId"] = layer.id
-        result["layerLabel"] = layer.label
-        result["overlaps"] = [
-            {"index": by_id[other.tile.id].tile.index, "fraction": fraction}
-            for other in inspected
-            if other.tile.id != tile_id
-            if (
-                fraction := overlap_fraction(geometry_by_id[tile_id], geometry_by_id[other.tile.id])
-            )
-            > 1e-8
-        ]
-        result["overlaps"].sort(key=lambda entry: (-entry["fraction"], entry["index"]))
-
-    return {
-        "files": results,
-        "layers": [
-            {
-                "id": layer.id,
-                "label": layer.label,
-                "crs": layer.crs,
-                "fileIndexes": list(layer.file_indexes),
-                "pointCount": layer.point_count,
-                "areaKm2": layer.area_km2,
-                "isDefault": layer.is_default,
-            }
-            for layer in layers
-        ],
-    }
-
-
-def _inspect_file(
-    index: int, file: InspectInput, max_upload_bytes: int
-) -> InspectedTile | dict[str, Any]:
-    name = PurePosixPath(PureWindowsPath(file.name).name).name
-    base = {
-        "index": index,
-        "name": name,
-        "sizeBytes": file.size,
-        "status": "invalid",
-        "error": None,
-        "pointCount": None,
-        "crs": None,
-        "footprint": None,
-        "layerId": None,
-        "layerLabel": None,
-        "overlaps": [],
-    }
-    if PurePosixPath(name).suffix.lower() not in ALLOWED_SUFFIXES:
-        base.update(status="unsupported", error="Only LAS and LAZ files are supported.")
-        return base
-    if file.size > max_upload_bytes:
-        base.update(status="unsupported", error="The file exceeds the configured upload limit.")
-        return base
+def _inspect_one(index: int, name: str, size: int | None, head: bytes) -> InspectedFile:
+    result = InspectedFile(index=index, name=name, size_bytes=size, status="ok")
+    if not name.lower().endswith(_EXTENSIONS):
+        result.status, result.error = "unsupported", "Not a .las, .laz or .copc.laz file"
+        return result
     try:
-        head = base64.b64decode(file.head, validate=True)
-    except (binascii.Error, ValueError):
-        base.update(error="The file header is not valid base64.")
-        return base
-    if len(head) > MAX_INSPECT_HEAD_BYTES:
-        base.update(error="The file header is too large to inspect.")
-        return base
-    if len(head) < HEADER_PROBE_BYTES:
-        base.update(status="incomplete", error="The file header is incomplete.")
-        return base
-
-    try:
+        if len(head) < HEADER_PROBE_BYTES:
+            raise InvalidPointCloudError()
         needed = required_head_length(head)
         if len(head) < needed:
-            base.update(status="incomplete", error="The file header or CRS records are incomplete.")
-            return base
+            result.status = "incomplete"
+            result.error = f"The header needs {needed} bytes, {len(head)} were sent"
+            return result
         metadata = parse_las_metadata(head[:needed])
     except InvalidPointCloudError:
-        base.update(error="The LAS/LAZ header is invalid.")
-        return base
-
-    base["pointCount"] = metadata.point_count
-    base["crs"] = metadata.crs
+        result.status, result.error = "invalid", "Not a readable LAS/LAZ header"
+        return result
+    result.point_count = metadata.point_count
+    result.bounds = metadata.bounds
     if metadata.crs is None:
-        base.update(status="no_crs", error="The file does not declare a CRS.")
-        return base
-
-    try:
-        geometry_for_bounds(metadata.bounds, metadata.crs)
-    except ValueError:
-        base.update(error="The file CRS or bounds could not be transformed.")
-        return base
-
-    tile = SurveyTile(
-        id=f"inspect-{index}",
-        name=name,
-        crs=metadata.crs,
-        point_count=metadata.point_count,
-        size_bytes=file.size,
-        bounds=metadata.bounds,
-        year=metadata.year,
-        index=index,
-    )
-    return InspectedTile(source=file, metadata=metadata, tile=tile)
+        result.status, result.error = "no_crs", "The file declares no coordinate system"
+        return result
+    result.crs = metadata.crs
+    result.footprint = footprint_wgs84(metadata.bounds, metadata.crs)
+    result.key = survey_key(name, metadata.crs, metadata.creation_year)
+    return result
 
 
-def _ok_result(item: InspectedTile, index: int) -> dict[str, Any]:
-    geometry = geometry_for_bounds(item.metadata.bounds, item.metadata.crs or "")
-    return {
-        "index": index,
-        "name": PurePosixPath(PureWindowsPath(item.source.name).name).name,
-        "sizeBytes": item.source.size,
-        "status": "ok",
-        "error": None,
-        "pointCount": item.metadata.point_count,
-        "crs": item.metadata.crs,
-        "footprint": [list(point) for point in geometry.wgs84],
-        "layerId": None,
-        "layerLabel": None,
-        "overlaps": [],
-    }
+def inspect_headers(
+    items: list[tuple[str, int | None, bytes]],
+) -> tuple[list[InspectedFile], list[InspectedLayer]]:
+    """Read the LAS headers of local files (sent without their points) and group
+    them the way an upload would: footprints in WGS84, exact overlaps, survey
+    layers and the default layer. Nothing is stored."""
+    files = [_inspect_one(i, name, size, head) for i, (name, size, head) in enumerate(items)]
+    valid = [f for f in files if f.status == "ok"]
+
+    overlaps: dict[str, dict[str, float]] = {}
+    for a_pos, a in enumerate(valid):
+        for b in valid[a_pos + 1 :]:
+            fraction = overlap_fraction(a.footprint, b.footprint)  # type: ignore[arg-type]
+            if fraction > MIN_OVERLAP_FRACTION:
+                fraction = round(fraction, 6)
+                a.overlaps.append((b.index, fraction))
+                b.overlaps.append((a.index, fraction))
+                overlaps.setdefault(f"f{a.index}", {})[f"f{b.index}"] = fraction
+                overlaps.setdefault(f"f{b.index}", {})[f"f{a.index}"] = fraction
+
+    layer_tiles = [LayerTile(id=f"f{f.index}", crs=f.crs, key=f.key) for f in valid]  # type: ignore[arg-type]
+    layers = derive_layers(layer_tiles, overlaps)
+    by_id = {f"f{f.index}": f for f in valid}
+    tile_area = {tid: ring_area_km2(f.footprint) for tid, f in by_id.items()}  # type: ignore[arg-type]
+    tile_points = {tid: f.point_count or 0 for tid, f in by_id.items()}
+    area: dict[str, float] = {}
+    points: dict[str, int] = {}
+    for layer in layers:
+        area[layer.id] = sum(tile_area[t] for t in layer.tile_ids)
+        points[layer.id] = sum(tile_points[t] for t in layer.tile_ids)
+        for tile_id in layer.tile_ids:
+            by_id[tile_id].layer_id = f"pending_{layer.id.removeprefix('layer_')}"
+            by_id[tile_id].layer_label = layer.label
+    chosen = default_layer(layers, tile_area, tile_points)
+    inspected = [
+        InspectedLayer(
+            id=f"pending_{layer.id.removeprefix('layer_')}",
+            label=layer.label,
+            crs=layer.crs,
+            file_indexes=[by_id[t].index for t in layer.tile_ids],
+            point_count=points[layer.id],
+            area_km2=round(area[layer.id], 6),
+            is_default=chosen is not None and chosen.id == layer.id,
+        )
+        for layer in layers
+    ]
+    return files, inspected

@@ -58,13 +58,10 @@ class InvalidPointCloudError(AppError):
 class CrsRequiredError(AppError):
     status_code = 422
     code = "CRS_REQUIRED"
-    message = "The LAS/LAZ file must declare a coordinate reference system"
-
-
-class DuplicateTileError(AppError):
-    status_code = 409
-    code = "DUPLICATE_TILE"
-    message = "A tile with this filename already exists in the project"
+    message = (
+        "The file declares no coordinate system (EPSG code), so its place on the "
+        "map is unknown. Add one to the file and upload it again"
+    )
 
 
 class NotFoundError(AppError):

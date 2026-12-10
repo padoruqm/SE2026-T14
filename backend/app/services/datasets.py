@@ -45,7 +45,7 @@ def sanitize_filename(filename: str) -> str:
     return PurePosixPath(PureWindowsPath(filename).name).name
 
 
-class _HeaderInspector:
+class HeaderInspector:
     """Pass chunks through while validating the LAS header and reading its metadata."""
 
     def __init__(self) -> None:
@@ -238,7 +238,7 @@ class DatasetService:
             raise UnsupportedFileTypeError()
 
         dataset_id = f"pc_{uuid4().hex}"
-        inspector = _HeaderInspector()
+        inspector = HeaderInspector()
         try:
             await self._storage.save(dataset_id, suffix, inspector.stream(chunks))
         except UploadTooLargeError as exc:

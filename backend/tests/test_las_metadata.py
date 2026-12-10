@@ -17,6 +17,10 @@ PROJECTION = "LASF_Projection"
 
 
 class ParseLasMetadataTest(unittest.TestCase):
+    def test_reads_the_file_creation_year_and_treats_zero_as_unknown(self) -> None:
+        self.assertEqual(2013, parse_las_metadata(build_las(creation_year=2013)).creation_year)
+        self.assertIsNone(parse_las_metadata(build_las()).creation_year)
+
     def test_reads_point_count_and_bounds_from_a_1_2_header(self) -> None:
         las = build_las(
             point_count=1250000,
@@ -44,11 +48,6 @@ class ParseLasMetadataTest(unittest.TestCase):
         las = build_las(minor_version=4, point_count=5_000_000_000)
 
         self.assertEqual(5_000_000_000, parse_las_metadata(las).point_count)
-
-    def test_reads_creation_year_from_the_header(self) -> None:
-        las = build_las(creation_year=2024)
-
-        self.assertEqual(2024, parse_las_metadata(las).year)
 
     def test_reads_epsg_from_the_geotiff_key_directory(self) -> None:
         keys = geotiff_key_directory((1024, 1), (3072, 32648))

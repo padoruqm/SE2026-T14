@@ -173,12 +173,15 @@ class ProjectsApiTest(unittest.TestCase):
         db = connect(self.root / "app.db")
         self.addCleanup(db.close)
         db.execute(
-            "INSERT INTO tiles (id, project_id, filename, size_bytes, point_count, crs, "
-            "min_x, min_y, min_z, max_x, max_y, max_z, year, created_at) "
-            "VALUES ('t1', ?, 'one.las', 100, 10, 'EPSG:4326', 174, -37, 0, 175, -36, 1, "
-            "2024, '2026-12-02T10:00:00Z'), "
-            "('t2', ?, 'two.las', 100, 10, 'EPSG:4326', 175, -37, 0, 176, -36, 1, "
-            "2024, '2026-12-02T10:00:01Z')",
+            "INSERT INTO tiles (id, project_id, filename, size_bytes, point_count, "
+            "min_x, min_y, min_z, max_x, max_y, max_z, crs, footprint_wgs84, stored_path, "
+            "crs_matches_project, overlaps, survey_key, layer_id, layer_label, created_at) "
+            "VALUES ('t1', ?, 'one.las', 100, 10, 174, -37, 0, 175, -36, 1, 'EPSG:4326', "
+            "'[[174,-37],[175,-37],[175,-36],[174,-36],[174,-37]]', 'x', 1, '[]', 'k', "
+            "'layer_t1', 'k', '2026-12-02T10:00:00Z'), "
+            "('t2', ?, 'two.las', 100, 10, 175, -37, 0, 176, -36, 1, 'EPSG:4326', "
+            "'[[175,-37],[176,-37],[176,-36],[175,-36],[175,-37]]', 'x', 1, '[]', 'k', "
+            "'layer_t1', 'k', '2026-12-02T10:00:01Z')",
             (project["id"], project["id"]),
         )
         db.execute("CREATE TABLE sites (id TEXT, project_id TEXT)")
