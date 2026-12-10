@@ -79,17 +79,30 @@ class Job:
 class JobStore:
     """In-memory job registry; jobs are lost when the process restarts.
 
-    Jobs are never evicted, so the registry grows for the life of the process.
-    That is acceptable for the MVP.
+    Finished jobs are kept for clients still polling them, up to `keep_finished`; older
+    finished ones are dropped so the registry does not grow for the life of the process.
+    Queued and running jobs are always kept.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, keep_finished: int = 500) -> None:
         self._jobs: dict[str, Job] = {}
+        self._keep_finished = keep_finished
 
     def create(self, job_type: str, point_cloud_id: str) -> Job:
         job = Job(id=f"job_{uuid4().hex}", type=job_type, point_cloud_id=point_cloud_id)
         self._jobs[job.id] = job
+        self._evict()
         return job
+
+    def _evict(self) -> None:
+        finished = [job_id for job_id, job in self._jobs.items() if job.state not in ACTIVE_STATES]
+        # Oldest first: the registry keeps insertion order.
+        for job_id in finished[: max(0, len(finished) - self._keep_finished)]:
+            del self._jobs[job_id]
+
+    def active(self) -> list[Job]:
+        """Queued and running jobs, oldest first."""
+        return [job for job in self._jobs.values() if job.state in ACTIVE_STATES]
 
     def get(self, job_id: str) -> Job | None:
         return self._jobs.get(job_id)

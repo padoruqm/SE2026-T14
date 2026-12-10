@@ -47,6 +47,7 @@ class ConvertJobRunner:
             raise NotFoundError("Point cloud not found")
         if self._store.has_active("convert", point_cloud_id):
             raise ConflictError("A conversion is already in progress")
+        self._storage.ensure_free()
         if not force and self._storage.has_converted(point_cloud_id):
             raise ConflictError("The point cloud has already been converted")
 

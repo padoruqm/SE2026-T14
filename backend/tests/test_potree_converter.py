@@ -73,7 +73,7 @@ def _write_las_fixture(path: Path) -> None:
         bytes(16),
         1,
         2,
-        b"SE2026-T14".ljust(32, b"\0"),
+        b"PCE".ljust(32, b"\0"),
         b"test fixture".ljust(32, b"\0"),
         1,
         2026,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import AsyncIterator
 from dataclasses import asdict
 from typing import Any, Literal
@@ -9,7 +10,9 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from app.api.deps import require_editor
-from app.core.errors import ErrorResponse, UnsupportedFileTypeError
+from app.core.errors import ConflictError, ErrorResponse, UnsupportedFileTypeError
+from app.db import get_db
+from app.services import sites as sites_service
 from app.services.datasets import DatasetService, StoredDataset
 from app.services.las_metadata import LasMetadata
 
@@ -148,7 +151,10 @@ async def get_point_cloud(point_cloud_id: str, request: Request) -> PointCloudDe
 
 _DELETE_ERRORS: dict[int | str, dict[str, Any]] = {
     404: {"model": ErrorResponse, "description": "Point cloud not found"},
-    409: {"model": ErrorResponse, "description": "A job is running on the point cloud"},
+    409: {
+        "model": ErrorResponse,
+        "description": "A job is running on the point cloud, or it is a site's working dataset",
+    },
 }
 
 
@@ -159,7 +165,12 @@ _DELETE_ERRORS: dict[int | str, dict[str, Any]] = {
     responses=_DELETE_ERRORS,
     dependencies=[Depends(require_editor)],
 )
-async def delete_point_cloud(point_cloud_id: str, request: Request) -> Response:
+async def delete_point_cloud(
+    point_cloud_id: str, request: Request, db: sqlite3.Connection = Depends(get_db)
+) -> Response:
+    # A site's dataset is replaced by rebuilding and removed with the site.
+    if sites_service.site_using_dataset(db, point_cloud_id) is not None:
+        raise ConflictError("This point cloud belongs to a site; delete or rebuild the site")
     _service(request).delete(point_cloud_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

@@ -8,10 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import get_clock, require_editor, require_project_lock
 from app.core.clock import Clock, to_iso
-from app.core.errors import ErrorResponse
+from app.core.errors import ConflictError, ErrorResponse, NotFoundError
 from app.db import get_db
 from app.services import projects as service
+from app.services import sites as sites_service
 from app.services.auth import User
+from app.services.datasets import DatasetService
 from app.services.projects import Lock, Project
 
 router = APIRouter(prefix="/api")
@@ -176,8 +178,20 @@ def update_project(
 def delete_project(
     project_id: str, request: Request, db: sqlite3.Connection = Depends(get_db)
 ) -> Response:
+    site_ids = sites_service.project_site_ids(db, project_id)
+    if any(request.app.state.sites.is_busy(site_id) for site_id in site_ids):
+        raise ConflictError("A site build is still running in this project")
+    dataset_ids = sites_service.project_dataset_ids(db, project_id)
+    if any(request.app.state.job_store.has_any_active(dataset_id) for dataset_id in dataset_ids):
+        raise ConflictError("A job is still running on a site's dataset")
     service.delete_project(db, project_id, request.app.state.settings.storage_root)
     request.app.state.storage.discard_project(project_id)
+    datasets = DatasetService(request.app.state.storage, request.app.state.job_store)
+    for dataset_id in dataset_ids:
+        try:
+            datasets.delete(dataset_id)
+        except NotFoundError:
+            pass
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

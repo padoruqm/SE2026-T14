@@ -21,13 +21,13 @@ class MigrationsTest(unittest.TestCase):
         (self.migrations / name).write_text(sql, encoding="utf-8")
 
     def test_the_foundation_migration_creates_the_spec_tables(self) -> None:
-        self.assertEqual([1, 2], migrate(self.db_path))
+        self.assertEqual([1, 2, 3], migrate(self.db_path))
 
         db = connect(self.db_path)
         self.addCleanup(db.close)
         columns = {
             table: [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
-            for table in ("users", "sessions", "projects", "project_locks", "tiles")
+            for table in ("users", "sessions", "projects", "project_locks", "tiles", "sites")
         }
         self.assertEqual(
             ["id", "username", "password_hash", "role", "created_at"], columns["users"]
@@ -66,6 +66,28 @@ class MigrationsTest(unittest.TestCase):
             ],
             columns["tiles"],
         )
+        self.assertEqual(
+            [
+                "id",
+                "project_id",
+                "layer_id",
+                "name",
+                "crs",
+                "polygon_wgs84",
+                "polygon_crs",
+                "recipe",
+                "dataset_id",
+                "status",
+                "error",
+                "point_count",
+                "bounds",
+                "tile_ids",
+                "created_by",
+                "created_at",
+                "updated_at",
+            ],
+            columns["sites"],
+        )
 
     def test_the_schema_enforces_roles_statuses_and_foreign_keys(self) -> None:
         migrate(self.db_path)
@@ -88,7 +110,7 @@ class MigrationsTest(unittest.TestCase):
         db = connect(self.db_path)
         self.addCleanup(db.close)
         rows = db.execute("SELECT version, name FROM schema_migrations").fetchall()
-        self.assertEqual([(1, "foundation"), (2, "tiles")], [tuple(r) for r in rows])
+        self.assertEqual([(1, "foundation"), (2, "tiles"), (3, "sites")], [tuple(r) for r in rows])
 
     def test_files_are_applied_in_numeric_order_and_each_only_once(self) -> None:
         self._write("0002_second.sql", "INSERT INTO log VALUES ('second');")

@@ -28,6 +28,8 @@ tags:
     description: Point cloud resources, metadata and conversion
   - name: jobs
     description: Long-running processing jobs
+  - name: sites
+    description: Survey sites, recipes and builds
 
 paths:
   /api/auth/login:
@@ -296,8 +298,8 @@ paths:
     delete:
       tags: [projects]
       operationId: deleteProject
-      summary: Delete a project with its tiles, sites and annotations (editor holding the lock)
-      description: Exports stay unless they are deleted separately.
+      summary: Delete a project with its tiles and sites (editor holding the lock)
+      description: Site datasets are removed with the project.
       parameters:
         - $ref: "#/components/parameters/ProjectId"
       responses:
@@ -310,7 +312,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Locked"
+          $ref: "#/components/responses/LockedOrSiteConflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -659,11 +661,14 @@ paths:
     post:
       tags: [pointcloud]
       operationId: cropPointCloud
-      summary: Start a job that crops a point cloud to a box
+      summary: Start a job that crops a point cloud to a box or polygon
       description: |
-        `bounds` is in world coordinates, the same frame as `metadata.bounds`.
-        The job's `resultId` is the ID of the new point cloud that holds the
-        cropped points; its `sourceId` points back to this one.
+        Provide exactly one of `bounds` or `polygon`. `bounds` uses world
+        coordinates, the same frame as `metadata.bounds`. A polygon uses XY
+        world coordinates and needs `mode: inside` or `outside`; optionally
+        provide `zRange` to restrict the height. The job's `resultId` is the
+        ID of the new point cloud that holds the cropped points; its
+        `sourceId` points back to this one.
       parameters:
         - $ref: "#/components/parameters/PointCloudId"
       requestBody:
@@ -673,12 +678,13 @@ paths:
             schema:
               $ref: "#/components/schemas/CropRequest"
             example:
-              bounds:
-                minX: 500010.0
-                minY: 2000005.0
+              polygon:
+                - [500010.0, 2000005.0]
+                - [500030.0, 2000005.0]
+                - [500030.0, 2000045.0]
+              mode: inside
+              zRange:
                 minZ: 100.0
-                maxX: 500030.0
-                maxY: 2000045.0
                 maxZ: 106.0
               outputFormat: laz
       responses:
@@ -883,7 +889,7 @@ paths:
         Deletes the file and the record and recomputes the overlaps of the
         remaining tiles. Removing the last tile resets the project CRS to null.
         Sites built from the tile become `stale`. Refused with 409 `CONFLICT`
-        while a site of the project is building or exporting.
+        while a site of the project is building.
       parameters:
         - $ref: "#/components/parameters/ProjectId"
         - name: tileId
@@ -903,7 +909,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Locked"
+          $ref: "#/components/responses/LockedOrSiteConflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -955,6 +961,192 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/sites:
+    get:
+      tags: [sites]
+      operationId: listSites
+      summary: List a project's sites
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The sites, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [sites]
+      operationId: createSite
+      summary: Draw a site on one survey layer (editor holding the lock)
+      description: |
+        The polygon is a closed or open ring of [longitude, latitude] pairs in
+        WGS84. It is validated, projected into the selected layer's CRS and
+        must overlap at least one tile. When `layerId` is omitted, the
+        project's default layer is used.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteCreate"
+      responses:
+        "201":
+          description: Site created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}:
+    get:
+      tags: [sites]
+      operationId: getSite
+      summary: Get a site
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "200":
+          description: Site and its last successful build, if any
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [sites]
+      operationId: updateSite
+      summary: Rename, move or change a site's recipe (editor holding the lock)
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteUpdate"
+      responses:
+        "200":
+          description: Updated site
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [sites]
+      operationId: deleteSite
+      summary: Delete a site and its current dataset (editor holding the lock)
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "204":
+          description: Site deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}/estimate:
+    get:
+      tags: [sites]
+      operationId: estimateSite
+      summary: Estimate the size and build cost of a site
+      description: Estimate point count from the area of its intersecting tiles before applying its recipe.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "200":
+          description: Estimated size and configured thresholds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SizeEstimate"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}/build:
+    post:
+      tags: [sites]
+      operationId: buildSite
+      summary: Build the site's dataset for the 3D viewer (editor holding the lock)
+      description: |
+        Crops each intersecting tile of the site's layer to its polygon,
+        merges the cropped tiles, applies the recipe and converts the result
+        for the viewer. A failed rebuild leaves the previous dataset available.
+        Builds above `APP_SITE_MAX_POINTS` are refused.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "202":
+          description: Site build queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1015,6 +1207,15 @@ components:
       schema:
         type: string
       example: pc_8f3a1c
+
+    SiteId:
+      name: siteId
+      in: path
+      required: true
+      description: Opaque site ID
+      schema:
+        type: string
+      example: site_9f8a7b6c
 
   schemas:
     LoginRequest:
@@ -1143,6 +1344,203 @@ components:
             The layer with the largest total footprint area (ties: most
             points); null without tiles.
 
+    SiteStatus:
+      type: string
+      enum: [empty, building, ready, stale, failed]
+
+    Site:
+      type: object
+      required:
+        [id, projectId, name, layerId, crs, polygon, polygonCrs, status, error, recipe, datasetId, viewerUrl, pointCount, bounds, tileIds, createdBy, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        layerId: { type: string }
+        crs:
+          type: string
+          description: The site's CRS, the CRS of its survey layer
+        polygon:
+          type: array
+          description: Closed ring of [longitude, latitude] in WGS84
+          items:
+            type: array
+            items: { type: number }
+        polygonCrs:
+          type: array
+          description: Closed ring of [x, y] in `crs`
+          items:
+            type: array
+            items: { type: number }
+        status:
+          $ref: "#/components/schemas/SiteStatus"
+        error:
+          type: [string, "null"]
+        recipe:
+          $ref: "#/components/schemas/Recipe"
+        datasetId:
+          type: [string, "null"]
+        viewerUrl:
+          type: [string, "null"]
+          description: Viewer metadata URL for the last successful build
+        pointCount:
+          type: [integer, "null"]
+        bounds:
+          oneOf:
+            - $ref: "#/components/schemas/Bounds"
+            - type: "null"
+        tileIds:
+          type: array
+          description: The tiles used for the current dataset
+          items: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SiteCreate:
+      type: object
+      additionalProperties: false
+      required: [name, polygon]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        polygon:
+          type: array
+          minItems: 3
+          maxItems: 1001
+          description: Ring of [longitude, latitude] in WGS84; closing vertex is optional
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        layerId:
+          type: [string, "null"]
+          description: Survey layer to use; defaults to the project's default layer
+
+    SiteUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 80
+        polygon:
+          type: [array, "null"]
+          minItems: 3
+          maxItems: 1001
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        recipe:
+          oneOf:
+            - $ref: "#/components/schemas/Recipe"
+            - type: "null"
+
+    Recipe:
+      type: object
+      additionalProperties: false
+      required: [version, ops]
+      properties:
+        version:
+          type: integer
+          const: 1
+        ops:
+          type: array
+          maxItems: 50
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ClassFilterOp"
+              - $ref: "#/components/schemas/BoxOp"
+              - $ref: "#/components/schemas/PolygonOp"
+            discriminator:
+              propertyName: type
+              mapping:
+                classFilter: "#/components/schemas/ClassFilterOp"
+                box: "#/components/schemas/BoxOp"
+                polygon: "#/components/schemas/PolygonOp"
+
+    ClassFilterOp:
+      type: object
+      additionalProperties: false
+      required: [type, keep, excludeOverlap]
+      properties:
+        type: { type: string, const: classFilter }
+        keep:
+          type: array
+          minItems: 1
+          items: { type: integer, minimum: 0, maximum: 255 }
+        excludeOverlap: { type: boolean }
+
+    BoxOp:
+      type: object
+      additionalProperties: false
+      required: [type, center, size, rotationZ, mode]
+      properties:
+        type: { type: string, const: box }
+        center:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items: { type: number }
+        size:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items: { type: number, exclusiveMinimum: 0 }
+        rotationZ: { type: number }
+        mode: { type: string, const: inside }
+
+    PolygonOp:
+      type: object
+      additionalProperties: false
+      required: [type, mode, polygon, zRange]
+      properties:
+        type: { type: string, const: polygon }
+        mode: { type: string, enum: [inside, outside] }
+        polygon:
+          type: array
+          minItems: 3
+          maxItems: 1001
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        zRange:
+          oneOf:
+            - $ref: "#/components/schemas/ZRange"
+            - type: "null"
+
+    ZRange:
+      type: object
+      additionalProperties: false
+      required: [minZ, maxZ]
+      properties:
+        minZ: { type: number }
+        maxZ: { type: number }
+
+    SizeEstimate:
+      type: object
+      required: [points, tiles, areaM2, level, warnPoints, maxPoints]
+      properties:
+        points:
+          type: integer
+          description: Estimated points before applying the recipe
+        tiles:
+          type: integer
+          description: Number of intersecting tiles in the site's layer
+        areaM2:
+          type: number
+          description: Site area in square CRS units
+        level:
+          type: string
+          enum: [ok, warn, over]
+        warnPoints: { type: integer }
+        maxPoints: { type: integer }
+
     ProjectCreate:
       type: object
       required: [name]
@@ -1233,10 +1631,32 @@ components:
 
     CropRequest:
       type: object
-      required: [bounds]
+      additionalProperties: false
       properties:
         bounds:
-          $ref: "#/components/schemas/Bounds"
+          oneOf:
+            - $ref: "#/components/schemas/Bounds"
+            - type: "null"
+        polygon:
+          oneOf:
+            - type: array
+              minItems: 3
+              maxItems: 1001
+              items:
+                type: array
+                minItems: 2
+                maxItems: 2
+                items: { type: number }
+            - type: "null"
+        mode:
+          oneOf:
+            - type: string
+              enum: [inside, outside]
+            - type: "null"
+        zRange:
+          oneOf:
+            - $ref: "#/components/schemas/ZRange"
+            - type: "null"
         outputFormat:
           type: string
           enum: [las, laz]
@@ -1251,7 +1671,7 @@ components:
           type: string
         type:
           type: string
-          enum: [convert, crop, filter]
+          enum: [convert, crop, filter, site-build]
         state:
           $ref: "#/components/schemas/JobState"
         progress:
@@ -1264,6 +1684,7 @@ components:
           description: |
             Set when the job succeeds. For a conversion it is the converted point
             cloud; for a crop or filter it is the new point cloud with the result.
+            For a site build, it is the site's dataset.
         error:
           oneOf:
             - $ref: "#/components/schemas/JobError"
@@ -1469,11 +1890,26 @@ components:
           oneOf:
             - $ref: "#/components/schemas/TileFootprintProperties"
             - $ref: "#/components/schemas/LayerFootprintProperties"
+            - $ref: "#/components/schemas/SiteFootprintProperties"
           discriminator:
             propertyName: kind
             mapping:
               tile: "#/components/schemas/TileFootprintProperties"
               layer: "#/components/schemas/LayerFootprintProperties"
+              site: "#/components/schemas/SiteFootprintProperties"
+
+    SiteFootprintProperties:
+      type: object
+      required: [kind, id, name, status, layerId, pointCount]
+      properties:
+        kind: { type: string, const: site }
+        id: { type: string }
+        name: { type: string }
+        status:
+          $ref: "#/components/schemas/SiteStatus"
+        layerId: { type: string }
+        pointCount:
+          type: [integer, "null"]
 
     FootprintCollection:
       type: object
@@ -1733,6 +2169,33 @@ components:
                   requestId: req_4c1d9e
                   details:
                     heldBy: null
+    LockedOrSiteConflict:
+      description: |
+        The caller does not hold the project lock, or the operation conflicts
+        with a site build, site dataset job or duplicate site name.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            lock:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+            conflict:
+              value:
+                error:
+                  code: CONFLICT
+                  message: A site build is already running
+                  requestId: req_4c1d9e
+                  details: {}
     NotLockHolder:
       description: |
         Either the user is a viewer (`FORBIDDEN`), or the caller does not hold a

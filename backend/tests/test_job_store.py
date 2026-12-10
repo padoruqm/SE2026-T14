@@ -146,3 +146,21 @@ class JobStateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JobStoreEvictionTest(unittest.TestCase):
+    def test_old_finished_jobs_go_and_active_ones_stay(self) -> None:
+        store = JobStore(keep_finished=3)
+        running = store.create("site-build", "site_1")
+        running.transition_to(JobState.RUNNING)
+        finished = []
+        for index in range(6):
+            job = store.create("site-build", f"site_{index + 2}")
+            job.transition_to(JobState.RUNNING)
+            job.transition_to(JobState.SUCCEEDED, progress=100, result_id="x")
+            finished.append(job)
+        store.create("site-build", "site_9")
+
+        self.assertIs(running, store.get(running.id))
+        self.assertEqual([None, None, None], [store.get(job.id) for job in finished[:3]])
+        self.assertEqual(finished[3:], [store.get(job.id) for job in finished[3:]])

@@ -22,7 +22,17 @@ RAW_POINTS = (
 )
 
 
-def build_las() -> bytes:
+def grid_points(size: int) -> tuple[tuple[int, int, int, int], ...]:
+    """`size` x `size` points over 100 m x 100 m, a gentle slope, classes 2, 5 and 6."""
+    step = 10_000 // max(1, size - 1)
+    return tuple(
+        (column * step, row * step, (column + row) * 50, (2, 5, 6)[(column + row) % 3])
+        for row in range(size)
+        for column in range(size)
+    )
+
+
+def build_las(points: tuple[tuple[int, int, int, int], ...] = RAW_POINTS) -> bytes:
     geo_keys = struct.pack(
         "<20H",
         1,
@@ -59,21 +69,21 @@ def build_las() -> bytes:
     header = bytearray(HEADER_SIZE)
     header[:4] = b"LASF"
     header[24:26] = bytes((1, 2))
-    header[26:58] = b"SE2026-T14 sample".ljust(32, b"\0")
+    header[26:58] = b"PCE sample".ljust(32, b"\0")
     header[58:90] = b"Sample LAS generator".ljust(32, b"\0")
     struct.pack_into("<H", header, 94, HEADER_SIZE)
     struct.pack_into("<I", header, 96, point_data_offset)
     struct.pack_into("<I", header, 100, 1)
     header[104] = 0
     struct.pack_into("<H", header, 105, POINT_RECORD_SIZE)
-    struct.pack_into("<I", header, 107, len(RAW_POINTS))
-    struct.pack_into("<I", header, 111, len(RAW_POINTS))
+    struct.pack_into("<I", header, 107, len(points))
+    struct.pack_into("<I", header, 111, len(points))
     struct.pack_into("<3d", header, 131, *SCALE)
     struct.pack_into("<3d", header, 155, *OFFSET)
 
     coordinates = [
         tuple(raw[index] * SCALE[index] + OFFSET[index] for index in range(3))
-        for raw in RAW_POINTS
+        for raw in points
     ]
     xs, ys, zs = zip(*coordinates)
     struct.pack_into(
@@ -89,7 +99,7 @@ def build_las() -> bytes:
     )
 
     point_records = bytearray()
-    for x, y, z, classification in RAW_POINTS:
+    for x, y, z, classification in points:
         record = bytearray(POINT_RECORD_SIZE)
         struct.pack_into("<3iH", record, 0, x, y, z, 100)
         record[14] = 9
@@ -107,14 +117,21 @@ def main() -> None:
         default=DEFAULT_OUTPUT,
         help=f"output LAS path (default: {DEFAULT_OUTPUT})",
     )
+    parser.add_argument(
+        "--grid",
+        type=int,
+        default=0,
+        help="write a regular grid of GRID x GRID points over 100 m instead of the five points",
+    )
     args = parser.parse_args()
 
-    las = build_las()
+    points = grid_points(args.grid) if args.grid > 1 else RAW_POINTS
+    las = build_las(points)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(las)
     print(
         f"Created {args.output} "
-        f"({len(las)} bytes, {len(RAW_POINTS)} points, EPSG:32648)"
+        f"({len(las)} bytes, {len(points)} points, EPSG:32648)"
     )
 
 
