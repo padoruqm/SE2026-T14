@@ -38,6 +38,8 @@ class ProjectsApiTest(unittest.TestCase):
                 "status",
                 "tileCount",
                 "siteCount",
+                "defaultLayerId",
+                "layers",
                 "updatedAt",
                 "createdBy",
                 "lock",
@@ -47,12 +49,14 @@ class ProjectsApiTest(unittest.TestCase):
         self.assertTrue(project["id"].startswith("prj_"))
         self.assertEqual("North block", project["name"])
         self.assertEqual(
-            (None, "draft", 0, 0, "alice", None),
+            (None, "draft", 0, 0, None, [], "alice", None),
             (
                 project["crs"],
                 project["status"],
                 project["tileCount"],
                 project["siteCount"],
+                project["defaultLayerId"],
+                project["layers"],
                 project["createdBy"],
                 project["lock"],
             ),
@@ -164,16 +168,32 @@ class ProjectsApiTest(unittest.TestCase):
         refused = restarted.post(f"/api/projects/{project['id']}/lock")
         self.assertEqual(409, refused.status_code)
 
-    def test_counts_come_from_the_tile_and_site_tables_when_they_exist(self) -> None:
+    def test_counts_come_from_the_tile_and_site_tables(self) -> None:
         project = self._create()
         db = connect(self.root / "app.db")
         self.addCleanup(db.close)
-        db.executescript(
-            "CREATE TABLE tiles (id TEXT, project_id TEXT);"
-            "CREATE TABLE sites (id TEXT, project_id TEXT);"
+        db.execute(
+            "INSERT INTO tiles (id, project_id, filename, size_bytes, point_count, "
+            "min_x, min_y, min_z, max_x, max_y, max_z, crs, footprint_wgs84, stored_path, "
+            "crs_matches_project, overlaps, survey_key, layer_id, layer_label, created_at) "
+            "VALUES ('t1', ?, 'one.las', 100, 10, 174, -37, 0, 175, -36, 1, 'EPSG:4326', "
+            "'[[174,-37],[175,-37],[175,-36],[174,-36],[174,-37]]', 'x', 1, '[]', 'k', "
+            "'layer_t1', 'k', '2026-12-02T10:00:00Z'), "
+            "('t2', ?, 'two.las', 100, 10, 175, -37, 0, 176, -36, 1, 'EPSG:4326', "
+            "'[[175,-37],[176,-37],[176,-36],[175,-36],[175,-37]]', 'x', 1, '[]', 'k', "
+            "'layer_t1', 'k', '2026-12-02T10:00:01Z')",
+            (project["id"], project["id"]),
         )
-        db.execute("INSERT INTO tiles VALUES ('t1', ?), ('t2', ?)", (project["id"],) * 2)
-        db.execute("INSERT INTO sites VALUES ('s1', ?)", (project["id"],))
+        alice_id = db.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+        db.execute(
+            "INSERT INTO sites "
+            "(id, project_id, layer_id, name, crs, polygon_wgs84, polygon_crs, recipe, "
+            "dataset_id, status, error, point_count, bounds, tile_ids, created_by, "
+            "created_at, updated_at) "
+            "VALUES ('s1', ?, 'layer_t1', 'A', 'EPSG:4326', '[]', '[]', '{}', "
+            "NULL, 'empty', NULL, NULL, NULL, '[]', ?, 'now', 'now')",
+            (project["id"], alice_id),
+        )
 
         listed = self.viewer.get("/api/projects").json()[0]
 

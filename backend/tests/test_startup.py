@@ -45,6 +45,14 @@ class StartupTest(unittest.TestCase):
 
 
 class SettingsTest(unittest.TestCase):
+    def test_from_environment_defaults_to_the_tile_upload_limit(self) -> None:
+        import os
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"APP_STORAGE_ROOT": "x"}, clear=True):
+            settings = Settings.from_environment()
+        self.assertEqual(512 * 1024 * 1024, settings.max_upload_bytes)
+
     def test_users_are_parsed_from_the_environment_format(self) -> None:
         users = parse_users("ed:editor:pw1, vi:viewer:p:w2 ,")
 

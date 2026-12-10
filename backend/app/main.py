@@ -5,8 +5,11 @@ from fastapi import Depends, FastAPI
 from app.api.auth import router as auth_router
 from app.api.datasets import router as datasets_router
 from app.api.deps import current_user
+from app.api.inspect import router as inspect_router
 from app.api.jobs import router as jobs_router
 from app.api.projects import router as projects_router
+from app.api.sites import router as sites_router
+from app.api.tiles import router as tiles_router
 from app.api.viewer import router as viewer_router
 from app.core.clock import Clock, utc_now
 from app.core.config import Settings
@@ -14,8 +17,15 @@ from app.core.errors import register_error_handlers
 from app.db import connect, run_migrations
 from app.jobs.crop import CropJobRunner
 from app.jobs.runner import ConvertJobRunner
+from app.jobs.sites import SiteJobRunner, SiteProcessor
 from app.jobs.store import JobStore
-from app.processing import PdalCropProcessor, PotreeConverterProcessor, Processor
+from app.processing import (
+    PdalCropProcessor,
+    PdalSiteProcessor,
+    PotreeConverterProcessor,
+    Processor,
+)
+from app.services import sites as sites_service
 from app.services.auth import ensure_dev_user, seed_users
 from app.storage.local import LocalDatasetStorage
 from app.storage.objects import ObjectStore
@@ -30,6 +40,7 @@ def _prepare_database(app: FastAPI) -> None:
         if settings.auth_disabled:
             ensure_dev_user(connection, now)
         seed_users(connection, settings.users, now)
+        sites_service.mark_interrupted(connection, now)
     finally:
         connection.close()
 
@@ -40,6 +51,7 @@ def create_app(
     crop_processor: Processor | None = None,
     clock: Clock | None = None,
     objects: ObjectStore | None = None,
+    site_processor: SiteProcessor | None = None,
 ) -> FastAPI:
     resolved_settings = settings or Settings.from_environment()
     app = FastAPI(title="Point Cloud Explorer API", version="0.1.0")
@@ -74,11 +86,26 @@ def create_app(
         store=app.state.job_store,
         workers=resolved_settings.job_workers,
     )
+    app.state.sites = SiteJobRunner(
+        storage=app.state.storage,
+        db_path=resolved_settings.database_path,
+        site_processor=site_processor
+        or PdalSiteProcessor(timeout_seconds=resolved_settings.conversion_timeout_seconds),
+        convert_processor=converter,
+        store=app.state.job_store,
+        clock=app.state.clock,
+        workers=resolved_settings.job_workers,
+        max_points=resolved_settings.site_max_points,
+        timeout_seconds=resolved_settings.conversion_timeout_seconds,
+    )
     register_error_handlers(app)
     # Every router but auth requires a session; write routes add `require_editor`.
     protected = [Depends(current_user)]
     app.include_router(auth_router)
     app.include_router(projects_router, dependencies=protected)
+    app.include_router(inspect_router, dependencies=protected)
+    app.include_router(tiles_router, dependencies=protected)
+    app.include_router(sites_router, dependencies=protected)
     app.include_router(datasets_router, dependencies=protected)
     app.include_router(jobs_router, dependencies=protected)
     app.include_router(viewer_router, dependencies=protected)

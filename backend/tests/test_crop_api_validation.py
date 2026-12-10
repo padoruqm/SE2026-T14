@@ -13,6 +13,8 @@ from app.main import create_app
 from app.services.datasets import DatasetService
 from app.services.las_metadata import LasBounds, LasMetadata
 
+TRIANGLE = [[500010.0, 2000010.0], [500050.0, 2000010.0], [500030.0, 2000040.0]]
+
 
 class CropValidationTest(unittest.TestCase):
     """What the crop endpoint refuses, and that a refusal creates no job or files."""
@@ -113,6 +115,134 @@ class CropValidationTest(unittest.TestCase):
         ):
             with self.subTest(body=body):
                 self._assert_refused(self._post(body), 422, "VALIDATION_ERROR")
+
+    def _polygon(self, **overrides: object) -> dict:
+        return {"polygon": TRIANGLE, "mode": "inside", **overrides}
+
+    def _assert_polygon_refused(self, body: dict, field: str, reason: str) -> None:
+        error = self._assert_refused(self._post(body), 422, "VALIDATION_ERROR")
+        failure = error["details"]["fields"][0]
+        self.assertEqual(["body", field], failure["location"])
+        self.assertIn(reason, failure["reason"])
+
+    def test_a_polygon_that_cannot_be_used_is_refused(self) -> None:
+        bowtie = [[500010.0, 2000010.0], [500030.0, 2000030.0]] + [
+            [500030.0, 2000010.0],
+            [500010.0, 2000030.0],
+        ]
+        far = [[x + 1000.0, y] for x, y in TRIANGLE]
+        for polygon, reason in (
+            (bowtie, "intersect"),
+            ([[500010.0, 2000010.0], [500020.0, 2000020.0], [500030.0, 2000030.0]], "no area"),
+            (far, "does not overlap"),
+            ([*TRIANGLE[:2], TRIANGLE[0]], "three"),
+            ([[500000.0, 2000000.0], [500000.0, 2000000.0], [500010.0, 2000010.0]], "three"),
+        ):
+            with self.subTest(reason=reason):
+                self._assert_polygon_refused(self._polygon(polygon=polygon), "polygon", reason)
+
+    def test_a_polygon_off_the_point_cloud_is_refused_in_both_modes(self) -> None:
+        far = [[x + 1000.0, y] for x, y in TRIANGLE]
+        for mode in ("inside", "outside"):
+            with self.subTest(mode=mode):
+                self._assert_polygon_refused(
+                    self._polygon(polygon=far, mode=mode),
+                    "polygon",
+                    "does not overlap",
+                )
+
+    def test_a_polygon_with_too_few_or_malformed_vertices_is_refused(self) -> None:
+        for polygon in (
+            [],
+            TRIANGLE[:2],
+            [*TRIANGLE, [500040.0]],
+            [*TRIANGLE, [500040.0, 2000040.0, 12.0]],
+            [*TRIANGLE, ["500040", "2000040"]],
+            [*TRIANGLE, [True, False]],
+            [*TRIANGLE, [None, 1.0]],
+            "POLYGON((0 0, 1 0, 1 1, 0 0))",
+            {"x": 1},
+        ):
+            with self.subTest(polygon=polygon):
+                self._assert_refused(
+                    self._post(self._polygon(polygon=polygon)), 422, "VALIDATION_ERROR"
+                )
+
+    def test_polygon_values_that_are_not_finite_numbers_are_refused(self) -> None:
+        for value in ("NaN", "Infinity", "-Infinity", "1e400"):
+            with self.subTest(value=value):
+                body = json.dumps(self._polygon()).replace("500050.0", value, 1)
+                self._assert_refused(self._post(body, raw=True), 422, "VALIDATION_ERROR")
+
+    def test_a_polygon_with_too_many_vertices_is_refused(self) -> None:
+        polygon = [[500010.0 + i * 0.01, 2000010.0 + (i % 2)] for i in range(1002)]
+
+        self._assert_refused(self._post(self._polygon(polygon=polygon)), 422, "VALIDATION_ERROR")
+
+    def test_a_bad_height_range_is_refused(self) -> None:
+        for z_range, reason in (
+            ({"minZ": 18.0, "maxZ": 12.0}, "minZ"),
+            ({"minZ": 30.0, "maxZ": 40.0}, "does not overlap"),
+            ({"minZ": 1.0, "maxZ": 5.0}, "does not overlap"),
+        ):
+            with self.subTest(z_range=z_range):
+                self._assert_polygon_refused(self._polygon(zRange=z_range), "zRange", reason)
+
+    def test_an_incomplete_or_malformed_height_range_is_refused(self) -> None:
+        for z_range in (
+            {},
+            {"minZ": 12.0},
+            {"maxZ": 18.0},
+            {"minZ": "12", "maxZ": 18.0},
+            {"minZ": 12.0, "maxZ": None},
+            {"minZ": 12.0, "maxZ": 18.0, "extra": 1},
+            [12.0, 18.0],
+        ):
+            with self.subTest(z_range=z_range):
+                self._assert_refused(
+                    self._post(self._polygon(zRange=z_range)), 422, "VALIDATION_ERROR"
+                )
+
+    def test_a_height_range_that_is_not_finite_is_refused(self) -> None:
+        body = json.dumps(self._polygon(zRange={"minZ": 12.0, "maxZ": 18.0}))
+
+        for value in ("NaN", "Infinity"):
+            with self.subTest(value=value):
+                self._assert_refused(
+                    self._post(body.replace("18.0", value), raw=True),
+                    422,
+                    "VALIDATION_ERROR",
+                )
+
+    def test_exactly_one_region_with_a_mode_for_polygons_is_required(self) -> None:
+        for body in (
+            {},
+            {"bounds": REGION, "polygon": TRIANGLE, "mode": "inside"},
+            {"polygon": TRIANGLE},
+            {"polygon": TRIANGLE, "mode": None},
+            {"polygon": TRIANGLE, "mode": "around"},
+            {"polygon": TRIANGLE, "mode": "INSIDE"},
+            {"mode": "inside"},
+            {"bounds": REGION, "mode": "inside"},
+            {"bounds": REGION, "zRange": {"minZ": 12.0, "maxZ": 18.0}},
+        ):
+            with self.subTest(body=body):
+                self._assert_refused(self._post(body), 422, "VALIDATION_ERROR")
+
+    def test_a_polygon_crop_is_accepted_in_either_mode_with_or_without_a_closing_vertex(
+        self,
+    ) -> None:
+        for body in (
+            self._polygon(),
+            self._polygon(mode="outside"),
+            self._polygon(polygon=[*TRIANGLE, TRIANGLE[0]]),
+            self._polygon(zRange={"minZ": 12.0, "maxZ": 18.0}),
+            self._polygon(zRange={"minZ": 20.0, "maxZ": 25.0}),
+        ):
+            with self.subTest(body=body):
+                response = self._post(body)
+
+                self.assertEqual(202, response.status_code, response.text)
 
     def test_a_body_that_is_not_json_is_refused(self) -> None:
         self._assert_refused(self._post("not json", raw=True), 422, "VALIDATION_ERROR")

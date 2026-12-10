@@ -57,6 +57,7 @@ class LasMetadata:
     point_count: int
     bounds: LasBounds
     crs: str | None
+    creation_year: int | None = None
 
 
 def required_head_length(head: bytes) -> int:
@@ -99,11 +100,23 @@ def parse_las_metadata(head: bytes) -> LasMetadata:
         raise InvalidPointCloudError()
 
     vlr_count = struct.unpack_from("<I", head, 100)[0]
+    creation_year = struct.unpack_from("<H", head, 92)[0]
     return LasMetadata(
         point_count=point_count,
         bounds=LasBounds(min_x, min_y, min_z, max_x, max_y, max_z),
         crs=_read_crs(head, header_size, vlr_count),
+        creation_year=creation_year or None,
     )
+
+
+def parse_las_scale(head: bytes) -> tuple[float, float, float]:
+    """The X, Y and Z scale factors of a LAS/LAZ header."""
+    if len(head) < 155 or not head.startswith(LAS_SIGNATURE):
+        raise InvalidPointCloudError()
+    scale = struct.unpack_from("<3d", head, 131)
+    if not all(math.isfinite(value) and value > 0 for value in scale):
+        raise InvalidPointCloudError()
+    return scale
 
 
 def _read_crs(head: bytes, header_size: int, vlr_count: int) -> str | None:

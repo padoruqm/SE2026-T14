@@ -15,6 +15,7 @@ from app.core.errors import (
 )
 from app.db import transaction
 from app.services.auth import User
+from app.services.tiles import LayerSummary, list_tiles, summarize_layers
 
 _PROJECT_SELECT = (
     "SELECT p.id, p.name, p.crs, p.status, p.created_at, p.updated_at, "
@@ -46,6 +47,8 @@ class Project:
     created_at: str
     updated_at: str
     lock: Lock | None
+    layers: tuple[LayerSummary, ...] = ()
+    default_layer_id: str | None = None
 
 
 def _count(connection: sqlite3.Connection, table: str, project_id: str) -> int:
@@ -65,17 +68,21 @@ def _project(connection: sqlite3.Connection, row: sqlite3.Row, now: datetime) ->
         expires_at = from_iso(row["lock_expires_at"])
         if expires_at > now:
             lock = Lock(row["lock_holder"], row["lock_user_id"], expires_at)
+    tiles = list_tiles(connection, row["id"])
+    layers, default_layer_id = summarize_layers(tiles)
     return Project(
         id=row["id"],
         name=row["name"],
         crs=row["crs"],
         status=row["status"],
-        tile_count=_count(connection, "tiles", row["id"]),
+        tile_count=len(tiles),
         site_count=_count(connection, "sites", row["id"]),
         created_by=row["created_by"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         lock=lock,
+        layers=tuple(layers),
+        default_layer_id=default_layer_id,
     )
 
 

@@ -8,10 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.api.deps import get_clock, require_editor, require_project_lock
 from app.core.clock import Clock, to_iso
-from app.core.errors import ErrorResponse
+from app.core.errors import ConflictError, ErrorResponse, NotFoundError
 from app.db import get_db
 from app.services import projects as service
+from app.services import sites as sites_service
 from app.services.auth import User
+from app.services.datasets import DatasetService
 from app.services.projects import Lock, Project
 
 router = APIRouter(prefix="/api")
@@ -29,6 +31,20 @@ class LockResponse(BaseModel):
         return cls(heldBy=lock.held_by, expiresAt=to_iso(lock.expires_at))
 
 
+class LayerResponse(BaseModel):
+    id: str
+    label: str
+    tileCount: int
+    pointCount: int
+    crs: str
+    areaKm2: float
+    bounds_wgs84: list[float] = Field(
+        description="[west, south, east, north] in degrees (WGS84)",
+        min_length=4,
+        max_length=4,
+    )
+
+
 class ProjectResponse(BaseModel):
     id: str
     name: str
@@ -39,6 +55,8 @@ class ProjectResponse(BaseModel):
     updatedAt: str
     createdBy: str = Field(description="Username of the creator")
     lock: LockResponse | None
+    layers: list[LayerResponse]
+    defaultLayerId: str | None
 
     @classmethod
     def from_project(cls, project: Project) -> ProjectResponse:
@@ -52,6 +70,19 @@ class ProjectResponse(BaseModel):
             updatedAt=project.updated_at,
             createdBy=project.created_by,
             lock=LockResponse.from_lock(project.lock) if project.lock else None,
+            layers=[
+                LayerResponse(
+                    id=layer.id,
+                    label=layer.label,
+                    tileCount=layer.tile_count,
+                    pointCount=layer.point_count,
+                    crs=layer.crs,
+                    areaKm2=layer.area_km2,
+                    bounds_wgs84=layer.bounds_wgs84,
+                )
+                for layer in project.layers
+            ],
+            defaultLayerId=project.default_layer_id,
         )
 
 
@@ -147,7 +178,20 @@ def update_project(
 def delete_project(
     project_id: str, request: Request, db: sqlite3.Connection = Depends(get_db)
 ) -> Response:
+    site_ids = sites_service.project_site_ids(db, project_id)
+    if any(request.app.state.sites.is_busy(site_id) for site_id in site_ids):
+        raise ConflictError("A site build is still running in this project")
+    dataset_ids = sites_service.project_dataset_ids(db, project_id)
+    if any(request.app.state.job_store.has_any_active(dataset_id) for dataset_id in dataset_ids):
+        raise ConflictError("A job is still running on a site's dataset")
     service.delete_project(db, project_id, request.app.state.settings.storage_root)
+    request.app.state.storage.discard_project(project_id)
+    datasets = DatasetService(request.app.state.storage, request.app.state.job_store)
+    for dataset_id in dataset_ids:
+        try:
+            datasets.delete(dataset_id)
+        except NotFoundError:
+            pass
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

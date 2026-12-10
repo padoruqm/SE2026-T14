@@ -55,6 +55,15 @@ class InvalidPointCloudError(AppError):
     message = "The uploaded file is not a supported point cloud"
 
 
+class CrsRequiredError(AppError):
+    status_code = 422
+    code = "CRS_REQUIRED"
+    message = (
+        "The file declares no coordinate system (EPSG code), so its place on the "
+        "map is unknown. Add one to the file and upload it again"
+    )
+
+
 class NotFoundError(AppError):
     status_code = 404
     code = "NOT_FOUND"

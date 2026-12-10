@@ -28,6 +28,8 @@ tags:
     description: Point cloud resources, metadata and conversion
   - name: jobs
     description: Long-running processing jobs
+  - name: sites
+    description: Survey sites, recipes and builds
 
 paths:
   /api/auth/login:
@@ -205,6 +207,8 @@ paths:
                   lock:
                     heldBy: alice
                     expiresAt: "2026-12-02T10:10:00.000Z"
+                  layers: []
+                  defaultLayerId: null
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "500":
@@ -294,8 +298,8 @@ paths:
     delete:
       tags: [projects]
       operationId: deleteProject
-      summary: Delete a project with its tiles, sites and annotations (editor holding the lock)
-      description: Exports stay unless they are deleted separately.
+      summary: Delete a project with its tiles and sites (editor holding the lock)
+      description: Site datasets are removed with the project.
       parameters:
         - $ref: "#/components/parameters/ProjectId"
       responses:
@@ -308,7 +312,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          $ref: "#/components/responses/Locked"
+          $ref: "#/components/responses/LockedOrSiteConflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -657,11 +661,14 @@ paths:
     post:
       tags: [pointcloud]
       operationId: cropPointCloud
-      summary: Start a job that crops a point cloud to a box
+      summary: Start a job that crops a point cloud to a box or polygon
       description: |
-        `bounds` is in world coordinates, the same frame as `metadata.bounds`.
-        The job's `resultId` is the ID of the new point cloud that holds the
-        cropped points; its `sourceId` points back to this one.
+        Provide exactly one of `bounds` or `polygon`. `bounds` uses world
+        coordinates, the same frame as `metadata.bounds`. A polygon uses XY
+        world coordinates and needs `mode: inside` or `outside`; optionally
+        provide `zRange` to restrict the height. The job's `resultId` is the
+        ID of the new point cloud that holds the cropped points; its
+        `sourceId` points back to this one.
       parameters:
         - $ref: "#/components/parameters/PointCloudId"
       requestBody:
@@ -671,12 +678,13 @@ paths:
             schema:
               $ref: "#/components/schemas/CropRequest"
             example:
-              bounds:
-                minX: 500010.0
-                minY: 2000005.0
+              polygon:
+                - [500010.0, 2000005.0]
+                - [500030.0, 2000005.0]
+                - [500030.0, 2000045.0]
+              mode: inside
+              zRange:
                 minZ: 100.0
-                maxX: 500030.0
-                maxY: 2000045.0
                 maxZ: 106.0
               outputFormat: laz
       responses:
@@ -765,6 +773,414 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/projects/{projectId}/tiles:
+    get:
+      tags: [tiles]
+      operationId: listTiles
+      summary: List the tiles of a project, oldest first
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The tiles; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tile"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [tiles]
+      operationId: uploadTile
+      summary: Add a LAS/LAZ tile to a project (editor holding the lock)
+      description: |
+        The file is streamed to storage, its header validated (extension
+        `.las` or `.laz`, `.copc.laz` included; LAS signature and header) and
+        its XY bounds reprojected from the tile's own CRS to WGS84 for the
+        footprint. Nothing is kept when the request fails.
+
+        A tile in any CRS is accepted (real survey folders mix GDA94 and
+        GDA2020 tiles of the same ground). The project CRS is the CRS of the
+        default layer; a tile whose CRS differs is flagged with
+        `crsMatchesProject: false`, and later slices leave flagged tiles out
+        of site builds.
+
+        `overlaps` lists every other tile whose footprint shares more than 1%
+        of the smaller tile's area (exact polygon intersection, not a bounding
+        box test), with the share; the other tiles' lists are updated too.
+        Tiles are grouped into survey layers: the survey key of the file name
+        (extension and trailing all-digit tile codes dropped), the CRS and the
+        overlap decide the layer (a tile overlapping a tile of its layer by
+        more than 20% starts a new layer).
+
+        A file that declares no CRS is refused with 422 `CRS_REQUIRED`. The
+        same filename and size twice in a project is 409 `CONFLICT` (a lock
+        problem is 409 `LOCKED`).
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  contentEncoding: base64
+                  contentMediaType: application/octet-stream
+                  description: LAS/LAZ tile
+      responses:
+        "201":
+          description: Tile stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tile"
+              example:
+                id: tile_5b1e6f0a
+                filename: PortHacking201304-LID1-C3-AHD_3286230_56_0002_0002.laz
+                sizeBytes: 28152672
+                pointCount: 7924167
+                crs: EPSG:28356
+                bounds:
+                  minX: 328000.0
+                  minY: 6236000.0
+                  minZ: -3.2
+                  maxX: 330000.0
+                  maxY: 6238000.0
+                  maxZ: 190.4
+                crsMatchesProject: true
+                overlaps: []
+                layerId: layer_5b1e6f0a
+                layerLabel: PortHacking201304-LID1-C3-AHD
+                createdAt: "2026-12-02T10:05:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrDuplicate"
+        "413":
+          $ref: "#/components/responses/FileTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedFileType"
+        "422":
+          $ref: "#/components/responses/UnprocessableTile"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/tiles/{tileId}:
+    delete:
+      tags: [tiles]
+      operationId: deleteTile
+      summary: Remove a tile (editor holding the lock)
+      description: |
+        Deletes the file and the record and recomputes the overlaps of the
+        remaining tiles. Removing the last tile resets the project CRS to null.
+        Sites built from the tile become `stale`. Refused with 409 `CONFLICT`
+        while a site of the project is building.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: tileId
+          in: path
+          required: true
+          description: Opaque tile ID
+          schema:
+            type: string
+          example: tile_5b1e6f0a
+      responses:
+        "204":
+          description: Tile removed
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/footprints:
+    get:
+      tags: [tiles]
+      operationId: getFootprints
+      summary: Tile, layer and site outlines for the map, as GeoJSON in WGS84
+      description: |
+        Open to viewers. One Feature per tile (`properties.kind: tile`) and one
+        per layer (`kind: layer`; the bounding rectangle of the layer's tiles
+        in the layer's CRS, reprojected, which is what the map fits to) and one
+        per site (`kind: site`, the polygon drawn for it). Rings are closed
+        and use `[lon, lat]`; each tile is reprojected from its own CRS.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: A GeoJSON FeatureCollection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FootprintCollection"
+              example:
+                type: FeatureCollection
+                features:
+                  - type: Feature
+                    geometry:
+                      type: Polygon
+                      coordinates:
+                        - - [151.135968, -34.074641]
+                          - [151.157633, -34.074968]
+                          - [151.158023, -34.05694]
+                          - [151.136363, -34.056613]
+                          - [151.135968, -34.074641]
+                    properties:
+                      kind: tile
+                      id: tile_5b1e6f0a
+                      name: PortHacking201304-LID1-C3-AHD_3286230_56_0002_0002.laz
+                      pointCount: 7924167
+                      sizeBytes: 28152672
+                      crs: EPSG:28356
+                      crsMatchesProject: true
+                      layerId: layer_5b1e6f0a
+                      layerLabel: PortHacking201304-LID1-C3-AHD
+                      inDefaultLayer: true
+                      overlaps: []
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/sites:
+    get:
+      tags: [sites]
+      operationId: listSites
+      summary: List a project's sites
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The sites, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [sites]
+      operationId: createSite
+      summary: Draw a site on one survey layer (editor holding the lock)
+      description: |
+        The polygon is a closed or open ring of [longitude, latitude] pairs in
+        WGS84. It is validated, projected into the selected layer's CRS and
+        must overlap at least one tile. When `layerId` is omitted, the
+        project's default layer is used.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteCreate"
+      responses:
+        "201":
+          description: Site created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}:
+    get:
+      tags: [sites]
+      operationId: getSite
+      summary: Get a site
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "200":
+          description: Site and its last successful build, if any
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [sites]
+      operationId: updateSite
+      summary: Rename, move or change a site's recipe (editor holding the lock)
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteUpdate"
+      responses:
+        "200":
+          description: Updated site
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [sites]
+      operationId: deleteSite
+      summary: Delete a site and its current dataset (editor holding the lock)
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "204":
+          description: Site deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}/estimate:
+    get:
+      tags: [sites]
+      operationId: estimateSite
+      summary: Estimate the size and build cost of a site
+      description: Estimate point count from the area of its intersecting tiles before applying its recipe.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "200":
+          description: Estimated size and configured thresholds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SizeEstimate"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}/build:
+    post:
+      tags: [sites]
+      operationId: buildSite
+      summary: Build the site's dataset for the 3D viewer (editor holding the lock)
+      description: |
+        Crops each intersecting tile of the site's layer to its polygon,
+        merges the cropped tiles, applies the recipe and converts the result
+        for the viewer. A failed rebuild leaves the previous dataset available.
+        Builds above `APP_SITE_MAX_POINTS` are refused.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "202":
+          description: Site build queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/inspect:
+    post:
+      summary: Inspect Files
+      description: 'Footprints, overlaps and survey layers of local files from their LAS headers
+
+        only (the browser sends each file''s first bytes); nothing is stored.'
+      operationId: inspectFiles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InspectResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+
 components:
   securitySchemes:
     cookieAuth:
@@ -791,6 +1207,15 @@ components:
       schema:
         type: string
       example: pc_8f3a1c
+
+    SiteId:
+      name: siteId
+      in: path
+      required: true
+      description: Opaque site ID
+      schema:
+        type: string
+      example: site_9f8a7b6c
 
   schemas:
     LoginRequest:
@@ -877,7 +1302,7 @@ components:
 
     Project:
       type: object
-      required: [id, name, crs, status, tileCount, siteCount, updatedAt, createdBy, lock]
+      required: [id, name, crs, status, tileCount, siteCount, updatedAt, createdBy, lock, layers, defaultLayerId]
       properties:
         id:
           type: string
@@ -905,6 +1330,216 @@ components:
             - $ref: "#/components/schemas/Lock"
             - type: "null"
           description: The live lease, or null when nobody holds the lock
+        layers:
+          type: array
+          description: |
+            Survey layers derived from the tiles, in upload order. A layer is a
+            set of tiles that tile the ground without significant overlap (one
+            survey). Site building takes tiles of one layer at a time.
+          items:
+            $ref: "#/components/schemas/Layer"
+        defaultLayerId:
+          type: [string, "null"]
+          description: |
+            The layer with the largest total footprint area (ties: most
+            points); null without tiles.
+
+    SiteStatus:
+      type: string
+      enum: [empty, building, ready, stale, failed]
+
+    Site:
+      type: object
+      required:
+        [id, projectId, name, layerId, crs, polygon, polygonCrs, status, error, recipe, datasetId, viewerUrl, pointCount, bounds, tileIds, createdBy, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        layerId: { type: string }
+        crs:
+          type: string
+          description: The site's CRS, the CRS of its survey layer
+        polygon:
+          type: array
+          description: Closed ring of [longitude, latitude] in WGS84
+          items:
+            type: array
+            items: { type: number }
+        polygonCrs:
+          type: array
+          description: Closed ring of [x, y] in `crs`
+          items:
+            type: array
+            items: { type: number }
+        status:
+          $ref: "#/components/schemas/SiteStatus"
+        error:
+          type: [string, "null"]
+        recipe:
+          $ref: "#/components/schemas/Recipe"
+        datasetId:
+          type: [string, "null"]
+        viewerUrl:
+          type: [string, "null"]
+          description: Viewer metadata URL for the last successful build
+        pointCount:
+          type: [integer, "null"]
+        bounds:
+          oneOf:
+            - $ref: "#/components/schemas/Bounds"
+            - type: "null"
+        tileIds:
+          type: array
+          description: The tiles used for the current dataset
+          items: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SiteCreate:
+      type: object
+      additionalProperties: false
+      required: [name, polygon]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        polygon:
+          type: array
+          minItems: 3
+          maxItems: 1001
+          description: Ring of [longitude, latitude] in WGS84; closing vertex is optional
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        layerId:
+          type: [string, "null"]
+          description: Survey layer to use; defaults to the project's default layer
+
+    SiteUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 80
+        polygon:
+          type: [array, "null"]
+          minItems: 3
+          maxItems: 1001
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        recipe:
+          oneOf:
+            - $ref: "#/components/schemas/Recipe"
+            - type: "null"
+
+    Recipe:
+      type: object
+      additionalProperties: false
+      required: [version, ops]
+      properties:
+        version:
+          type: integer
+          const: 1
+        ops:
+          type: array
+          maxItems: 50
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ClassFilterOp"
+              - $ref: "#/components/schemas/BoxOp"
+              - $ref: "#/components/schemas/PolygonOp"
+            discriminator:
+              propertyName: type
+              mapping:
+                classFilter: "#/components/schemas/ClassFilterOp"
+                box: "#/components/schemas/BoxOp"
+                polygon: "#/components/schemas/PolygonOp"
+
+    ClassFilterOp:
+      type: object
+      additionalProperties: false
+      required: [type, keep, excludeOverlap]
+      properties:
+        type: { type: string, const: classFilter }
+        keep:
+          type: array
+          minItems: 1
+          items: { type: integer, minimum: 0, maximum: 255 }
+        excludeOverlap: { type: boolean }
+
+    BoxOp:
+      type: object
+      additionalProperties: false
+      required: [type, center, size, rotationZ, mode]
+      properties:
+        type: { type: string, const: box }
+        center:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items: { type: number }
+        size:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items: { type: number, exclusiveMinimum: 0 }
+        rotationZ: { type: number }
+        mode: { type: string, const: inside }
+
+    PolygonOp:
+      type: object
+      additionalProperties: false
+      required: [type, mode, polygon, zRange]
+      properties:
+        type: { type: string, const: polygon }
+        mode: { type: string, enum: [inside, outside] }
+        polygon:
+          type: array
+          minItems: 3
+          maxItems: 1001
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        zRange:
+          oneOf:
+            - $ref: "#/components/schemas/ZRange"
+            - type: "null"
+
+    ZRange:
+      type: object
+      additionalProperties: false
+      required: [minZ, maxZ]
+      properties:
+        minZ: { type: number }
+        maxZ: { type: number }
+
+    SizeEstimate:
+      type: object
+      required: [points, tiles, areaM2, level, warnPoints, maxPoints]
+      properties:
+        points:
+          type: integer
+          description: Estimated points before applying the recipe
+        tiles:
+          type: integer
+          description: Number of intersecting tiles in the site's layer
+        areaM2:
+          type: number
+          description: Site area in square CRS units
+        level:
+          type: string
+          enum: [ok, warn, over]
+        warnPoints: { type: integer }
+        maxPoints: { type: integer }
 
     ProjectCreate:
       type: object
@@ -996,10 +1631,32 @@ components:
 
     CropRequest:
       type: object
-      required: [bounds]
+      additionalProperties: false
       properties:
         bounds:
-          $ref: "#/components/schemas/Bounds"
+          oneOf:
+            - $ref: "#/components/schemas/Bounds"
+            - type: "null"
+        polygon:
+          oneOf:
+            - type: array
+              minItems: 3
+              maxItems: 1001
+              items:
+                type: array
+                minItems: 2
+                maxItems: 2
+                items: { type: number }
+            - type: "null"
+        mode:
+          oneOf:
+            - type: string
+              enum: [inside, outside]
+            - type: "null"
+        zRange:
+          oneOf:
+            - $ref: "#/components/schemas/ZRange"
+            - type: "null"
         outputFormat:
           type: string
           enum: [las, laz]
@@ -1014,7 +1671,7 @@ components:
           type: string
         type:
           type: string
-          enum: [convert, crop, filter]
+          enum: [convert, crop, filter, site-build]
         state:
           $ref: "#/components/schemas/JobState"
         progress:
@@ -1027,6 +1684,7 @@ components:
           description: |
             Set when the job succeeds. For a conversion it is the converted point
             cloud; for a crop or filter it is the new point cloud with the result.
+            For a site build, it is the site's dataset.
         error:
           oneOf:
             - $ref: "#/components/schemas/JobError"
@@ -1053,6 +1711,7 @@ components:
         - FILE_TOO_LARGE
         - UNSUPPORTED_FILE_TYPE
         - INVALID_POINT_CLOUD
+        - CRS_REQUIRED
         - NOT_FOUND
         - GONE
         - METHOD_NOT_ALLOWED
@@ -1084,6 +1743,364 @@ components:
             details:
               type: object
               additionalProperties: true
+
+    Layer:
+      type: object
+      required: [id, label, tileCount, pointCount, crs, areaKm2, bounds_wgs84]
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as layer_5b1e6f0a; derived, so it can change when tiles are deleted
+        label:
+          type: string
+          description: The survey key from the file names, with "#2" for the second layer of the same key
+        tileCount: { type: integer, minimum: 0 }
+        pointCount: { type: integer, minimum: 0 }
+        crs:
+          type: string
+          description: The CRS shared by the layer's tiles
+        areaKm2:
+          type: number
+          description: Total geodesic area of the layer's tile footprints
+        bounds_wgs84:
+          type: array
+          description: "[west, south, east, north] in degrees (WGS84) of the layer's bounding rectangle"
+          minItems: 4
+          maxItems: 4
+          items: { type: number }
+
+    Tile:
+      type: object
+      required:
+        [id, filename, sizeBytes, pointCount, crs, bounds, crsMatchesProject, overlaps, layerId, layerLabel, createdAt]
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as tile_5b1e6f0a
+        filename:
+          type: string
+          description: Original filename
+        sizeBytes: { type: integer, minimum: 0 }
+        pointCount: { type: integer, minimum: 0 }
+        crs:
+          type: string
+          description: The tile's own CRS, for example EPSG:28356
+        bounds:
+          $ref: "#/components/schemas/Bounds"
+        crsMatchesProject:
+          type: boolean
+          description: |
+            False when the tile's CRS differs from the project CRS (the CRS of
+            the default layer); such tiles are flagged so site builds can
+            leave them out.
+        overlaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TileOverlap"
+          description: Other tiles whose footprint overlaps this one by more than 1%
+        layerId: { type: string }
+        layerLabel: { type: string }
+        createdAt:
+          type: string
+          format: date-time
+
+    TileOverlap:
+      type: object
+      required: [id, fraction]
+      properties:
+        id:
+          type: string
+          description: The other tile
+        fraction:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: |
+            Shared area as a share of the smaller of the two tiles. A 1 km
+            tile inside a 2 km tile gives 1.0. Tiles that only touch along an
+            edge are not listed.
+
+    PolygonGeometry:
+      type: object
+      required: [type, coordinates]
+      properties:
+        type:
+          type: string
+          const: Polygon
+        coordinates:
+          type: array
+          description: One closed ring of [lon, lat] (WGS84)
+          items:
+            type: array
+            items:
+              type: array
+              items: { type: number }
+
+    TileFootprintProperties:
+      type: object
+      required:
+        [kind, id, name, pointCount, sizeBytes, crs, crsMatchesProject, layerId, layerLabel, inDefaultLayer, overlaps]
+      properties:
+        kind:
+          type: string
+          const: tile
+        id: { type: string }
+        name:
+          type: string
+          description: Original filename
+        pointCount: { type: integer }
+        sizeBytes: { type: integer }
+        crs: { type: string }
+        crsMatchesProject: { type: boolean }
+        layerId: { type: string }
+        layerLabel: { type: string }
+        inDefaultLayer: { type: boolean }
+        overlaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TileOverlap"
+
+    LayerFootprintProperties:
+      type: object
+      required: [kind, id, name, tileCount, pointCount, crs, areaKm2, isDefault]
+      properties:
+        kind:
+          type: string
+          const: layer
+        id: { type: string }
+        name:
+          type: string
+          description: The layer label
+        tileCount: { type: integer }
+        pointCount: { type: integer }
+        crs: { type: string }
+        areaKm2: { type: number }
+        isDefault: { type: boolean }
+
+    FootprintFeature:
+      type: object
+      required: [type, geometry, properties]
+      properties:
+        type:
+          type: string
+          const: Feature
+        geometry:
+          $ref: "#/components/schemas/PolygonGeometry"
+        properties:
+          oneOf:
+            - $ref: "#/components/schemas/TileFootprintProperties"
+            - $ref: "#/components/schemas/LayerFootprintProperties"
+            - $ref: "#/components/schemas/SiteFootprintProperties"
+          discriminator:
+            propertyName: kind
+            mapping:
+              tile: "#/components/schemas/TileFootprintProperties"
+              layer: "#/components/schemas/LayerFootprintProperties"
+              site: "#/components/schemas/SiteFootprintProperties"
+
+    SiteFootprintProperties:
+      type: object
+      required: [kind, id, name, status, layerId, pointCount]
+      properties:
+        kind: { type: string, const: site }
+        id: { type: string }
+        name: { type: string }
+        status:
+          $ref: "#/components/schemas/SiteStatus"
+        layerId: { type: string }
+        pointCount:
+          type: [integer, "null"]
+
+    FootprintCollection:
+      type: object
+      required: [type, features]
+      properties:
+        type:
+          type: string
+          const: FeatureCollection
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/FootprintFeature"
+
+    InspectRequest:
+      properties:
+        files:
+          items:
+            $ref: '#/components/schemas/InspectFile'
+          type: array
+          maxItems: 2000
+          title: Files
+      type: object
+      required:
+      - files
+      title: InspectRequest
+
+    InspectFile:
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        size:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Size
+        head:
+          type: string
+          title: Head
+          description: Base64 of the file's first bytes up to its point data
+      type: object
+      required:
+      - name
+      - head
+      title: InspectFile
+
+    InspectResponse:
+      properties:
+        files:
+          items:
+            $ref: '#/components/schemas/InspectedFileResponse'
+          type: array
+          title: Files
+        layers:
+          items:
+            $ref: '#/components/schemas/InspectedLayerResponse'
+          type: array
+          title: Layers
+      type: object
+      required:
+      - files
+      - layers
+      title: InspectResponse
+
+    InspectedFileResponse:
+      properties:
+        index:
+          type: integer
+          title: Index
+        name:
+          type: string
+          title: Name
+        sizeBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sizebytes
+        status:
+          type: string
+          title: Status
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        pointCount:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pointcount
+        crs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Crs
+        bounds:
+          anyOf:
+          - $ref: '#/components/schemas/Bounds'
+          - type: 'null'
+        footprint:
+          anyOf:
+          - items:
+              items:
+                type: number
+              type: array
+            type: array
+          - type: 'null'
+          title: Footprint
+        layerId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Layerid
+        layerLabel:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Layerlabel
+        overlaps:
+          items:
+            $ref: '#/components/schemas/InspectOverlap'
+          type: array
+          title: Overlaps
+      type: object
+      required:
+      - index
+      - name
+      - sizeBytes
+      - status
+      - error
+      - pointCount
+      - crs
+      - bounds
+      - footprint
+      - layerId
+      - layerLabel
+      - overlaps
+      title: InspectedFileResponse
+
+    InspectOverlap:
+      properties:
+        index:
+          type: integer
+          title: Index
+        fraction:
+          type: number
+          title: Fraction
+      type: object
+      required:
+      - index
+      - fraction
+      title: InspectOverlap
+
+    InspectedLayerResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        label:
+          type: string
+          title: Label
+        crs:
+          type: string
+          title: Crs
+        fileIndexes:
+          items:
+            type: integer
+          type: array
+          title: Fileindexes
+        pointCount:
+          type: integer
+          title: Pointcount
+        areaKm2:
+          type: number
+          title: Areakm2
+        isDefault:
+          type: boolean
+          title: Isdefault
+      type: object
+      required:
+      - id
+      - label
+      - crs
+      - fileIndexes
+      - pointCount
+      - areaKm2
+      - isDefault
+      title: InspectedLayerResponse
 
   headers:
     RequestId:
@@ -1152,6 +2169,33 @@ components:
                   requestId: req_4c1d9e
                   details:
                     heldBy: null
+    LockedOrSiteConflict:
+      description: |
+        The caller does not hold the project lock, or the operation conflicts
+        with a site build, site dataset job or duplicate site name.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            lock:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+            conflict:
+              value:
+                error:
+                  code: CONFLICT
+                  message: A site build is already running
+                  requestId: req_4c1d9e
+                  details: {}
     NotLockHolder:
       description: |
         Either the user is a viewer (`FORBIDDEN`), or the caller does not hold a
@@ -1300,3 +2344,65 @@ components:
               message: An unexpected error occurred
               requestId: req_4c1d9e
               details: {}
+
+
+    LockedOrDuplicate:
+      description: |
+        `LOCKED`: the caller does not hold the project lock (see `Locked`), or
+        `CONFLICT`: a tile with the same filename and size is already in the
+        project.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            locked:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+            duplicate:
+              value:
+                error:
+                  code: CONFLICT
+                  message: survey.laz is already in this project (same name and size)
+                  requestId: req_4c1d9e
+                  details: {}
+
+    UnprocessableTile:
+      description: |
+        `INVALID_POINT_CLOUD` (not a readable LAS/LAZ, or a CRS that cannot be
+        converted to WGS84), `CRS_REQUIRED` (the file declares no EPSG code) or
+        `VALIDATION_ERROR`.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            crsRequired:
+              value:
+                error:
+                  code: CRS_REQUIRED
+                  message: >-
+                    The file declares no coordinate system (EPSG code), so its
+                    place on the map is unknown. Add one to the file and upload
+                    it again
+                  requestId: req_4c1d9e
+                  details: {}
+            invalidPointCloud:
+              value:
+                error:
+                  code: INVALID_POINT_CLOUD
+                  message: The uploaded file is not a supported point cloud
+                  requestId: req_4c1d9e
+                  details: {}

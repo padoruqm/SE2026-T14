@@ -42,6 +42,8 @@ class Settings:
     potree_converter_path: str | None = None
     conversion_timeout_seconds: float = 600.0
     job_workers: int = 1
+    site_warn_points: int = 50_000_000
+    site_max_points: int = 150_000_000
     # Direct construction (tests) runs without a login; `from_environment`
     # turns authentication on unless APP_AUTH_DISABLED=1.
     auth_disabled: bool = True
@@ -67,10 +69,12 @@ class Settings:
         storage_root = Path(os.getenv("APP_STORAGE_ROOT", "./data/runtime"))
         return cls(
             storage_root=storage_root,
-            max_upload_bytes=int(os.getenv("APP_MAX_UPLOAD_BYTES", 100 * 1024 * 1024)),
+            max_upload_bytes=int(os.getenv("APP_MAX_UPLOAD_BYTES", 512 * 1024 * 1024)),
             potree_converter_path=os.getenv("APP_POTREE_CONVERTER_PATH") or None,
             conversion_timeout_seconds=float(os.getenv("APP_JOB_TIMEOUT_SECONDS") or 600),
             job_workers=int(os.getenv("APP_JOB_WORKERS") or 1),
+            site_warn_points=int(os.getenv("APP_SITE_WARN_POINTS") or 50_000_000),
+            site_max_points=int(os.getenv("APP_SITE_MAX_POINTS") or 150_000_000),
             auth_disabled=os.getenv("APP_AUTH_DISABLED", "").strip() == "1",
             users=parse_users(os.getenv("APP_USERS", "")),
             session_ttl_seconds=int(os.getenv("APP_SESSION_TTL_SECONDS") or 43200),

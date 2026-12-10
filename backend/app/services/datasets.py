@@ -45,7 +45,7 @@ def sanitize_filename(filename: str) -> str:
     return PurePosixPath(PureWindowsPath(filename).name).name
 
 
-class _HeaderInspector:
+class HeaderInspector:
     """Pass chunks through while validating the LAS header and reading its metadata."""
 
     def __init__(self) -> None:
@@ -182,7 +182,7 @@ class DatasetService:
             return False
         # A result has no upload to convert again, so it is lost without its files.
         # An upload only counts as lost when the file itself is gone.
-        return source_id is not None or self._storage.find(dataset_id) is None
+        return source_id is not None or not self._storage.has_upload(dataset_id)
 
     def create_result(
         self,
@@ -200,7 +200,27 @@ class DatasetService:
         `source_id` recording where it came from. If anything fails, nothing is kept.
         """
         self.get(source_id)
+        return self._register(filename, metadata, converted, source_file, source_id)
 
+    def create_standalone(
+        self,
+        filename: str,
+        metadata: LasMetadata,
+        converted: Path,
+        source_file: Path,
+    ) -> StoredDataset:
+        """Register a dataset the server made from several files (a site build),
+        so it has no `source_id`. Same storage and rollback as `create_result`."""
+        return self._register(filename, metadata, converted, source_file, None)
+
+    def _register(
+        self,
+        filename: str,
+        metadata: LasMetadata,
+        converted: Path,
+        source_file: Path | None,
+        source_id: str | None,
+    ) -> StoredDataset:
         dataset_id = f"pc_{uuid4().hex}"
         safe_filename = sanitize_filename(filename)
         self._storage.publish_converted(dataset_id, converted)
@@ -238,7 +258,7 @@ class DatasetService:
             raise UnsupportedFileTypeError()
 
         dataset_id = f"pc_{uuid4().hex}"
-        inspector = _HeaderInspector()
+        inspector = HeaderInspector()
         try:
             await self._storage.save(dataset_id, suffix, inspector.stream(chunks))
         except UploadTooLargeError as exc:

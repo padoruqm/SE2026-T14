@@ -17,6 +17,10 @@ PROJECTION = "LASF_Projection"
 
 
 class ParseLasMetadataTest(unittest.TestCase):
+    def test_reads_the_file_creation_year_and_treats_zero_as_unknown(self) -> None:
+        self.assertEqual(2013, parse_las_metadata(build_las(creation_year=2013)).creation_year)
+        self.assertIsNone(parse_las_metadata(build_las()).creation_year)
+
     def test_reads_point_count_and_bounds_from_a_1_2_header(self) -> None:
         las = build_las(
             point_count=1250000,
