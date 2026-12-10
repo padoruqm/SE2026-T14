@@ -1,21 +1,82 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
+
+import { formatArea, formatPointCount } from '@/features/map/format'
+import { setProjectOrder } from '@/features/projects/api'
+import { describeApiError } from '@/shared/apiErrors'
 
 import AppIcon from '@/shared/AppIcon.vue'
 
+import ProjectManage from './ProjectManage.vue'
 import type { Workspace } from './useWorkspace'
 
 /**
  * Every project: shown or hidden on the map (all at once too), solo, zoom; a click opens it.
+ * Editors also reorder (drag the grip, or Up/Down), rename, recolour and delete.
  */
-const props = defineProps<{ workspace: Workspace }>()
-const emit = defineEmits<{ open: [id: string]; zoom: [id: string] }>()
+const props = defineProps<{ workspace: Workspace; canManage: boolean; editingId: string | null }>()
+const emit = defineEmits<{ open: [id: string]; zoom: [id: string]; deleted: [id: string] }>()
+
+const managing = ref<string | null>(null)
+const orderError = ref<string | null>(null)
+async function saveOrder(): Promise<void> {
+  orderError.value = null
+  try {
+    await setProjectOrder(projects.value.map((p) => p.project.id))
+  } catch (caught) {
+    orderError.value = describeApiError(caught)
+    await props.workspace.reload()
+  }
+}
+function move(index: number, delta: number): void {
+  props.workspace.move(index, index + delta)
+  void saveOrder()
+}
+
+// Drag by the grip (pointer events, so it works with touch too).
+const list = useTemplateRef<HTMLUListElement>('list')
+const dragging = ref<string | null>(null)
+function startDrag(event: PointerEvent, id: string): void {
+  // Listeners on the window: the dragged row moves in the DOM, which drops pointer capture.
+  dragging.value = id
+  let moved = false
+  const onMove = (e: PointerEvent) => {
+    const rows = Array.from(list.value?.children ?? []) as HTMLElement[]
+    const from = projects.value.findIndex((p) => p.project.id === id)
+    let to = rows.findIndex((row) => {
+      const r = row.getBoundingClientRect()
+      return e.clientY < r.top + r.height / 2
+    })
+    if (to === -1) to = rows.length - 1
+    else if (to > from) to -= 1
+    if (to !== from && to >= 0) {
+      props.workspace.move(from, to)
+      moved = true
+    }
+  }
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    dragging.value = null
+    if (moved) void saveOrder()
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+  void event
+}
 
 const projects = computed(() => props.workspace.projects.value)
 const shown = computed(() => projects.value.filter((p) => props.workspace.isVisible(p.project.id)))
 const allState = computed(() =>
   shown.value.length === 0 ? 'none' : shown.value.length === projects.value.length ? 'all' : 'some',
 )
+function onDeleted(id: string): void {
+  managing.value = null
+  emit('deleted', id)
+}
+
 function setAll(visible: boolean): void {
   for (const p of projects.value) props.workspace.setVisible(p.project.id, visible)
 }
@@ -40,12 +101,23 @@ function setAll(visible: boolean): void {
       </label>
       <span class="muted">{{ shown.length }} / {{ projects.length }} on the map</span>
     </div>
-    <ul class="list striped" aria-label="Projects">
+    <p v-if="orderError" class="error">{{ orderError }}</p>
+    <ul ref="list" class="list striped" :class="{ manage: canManage }" aria-label="Projects">
       <li
-        v-for="entry in projects"
+        v-for="(entry, index) in projects"
         :key="entry.project.id"
+        :class="{ dragging: dragging === entry.project.id }"
         :data-testid="`project-${entry.project.id}`"
       >
+        <span
+          v-if="canManage"
+          class="grip"
+          title="Drag to reorder"
+          aria-hidden="true"
+          @pointerdown.prevent="startDrag($event, entry.project.id)"
+        >
+          <AppIcon name="grip" />
+        </span>
         <input
           type="checkbox"
           :checked="workspace.isVisible(entry.project.id)"
@@ -60,6 +132,10 @@ function setAll(visible: boolean): void {
             <strong>{{ entry.project.name }}</strong>
             <small>
               {{ entry.project.tileCount }} tiles
+              <template v-if="entry.project.stats">
+                · {{ formatPointCount(entry.project.stats.pointCount) }} pts ·
+                {{ formatArea(entry.project.stats.areaKm2) }}</template
+              >
               <span v-if="entry.project.lock" class="editing-by">
                 · <AppIcon name="pencil" :size="12" /> {{ entry.project.lock.heldBy }}</span
               >
@@ -77,7 +153,29 @@ function setAll(visible: boolean): void {
           <button type="button" title="Zoom to it" @click="emit('zoom', entry.project.id)">
             <AppIcon name="fit" /> Zoom
           </button>
+          <button
+            v-if="canManage"
+            type="button"
+            title="Rename, colour, order, delete"
+            :aria-expanded="managing === entry.project.id"
+            :aria-label="`Manage ${entry.project.name}`"
+            @click="managing = managing === entry.project.id ? null : entry.project.id"
+          >
+            <AppIcon name="more" />
+          </button>
         </div>
+        <ProjectManage
+          v-if="managing === entry.project.id"
+          class="manage-box"
+          :entry="entry"
+          :holds-lock="editingId === entry.project.id"
+          movable
+          :first="index === 0"
+          :last="index === projects.length - 1"
+          @move="move(index, $event)"
+          @changed="workspace.reload()"
+          @deleted="onDeleted(entry.project.id)"
+        />
       </li>
     </ul>
   </div>
@@ -112,13 +210,30 @@ function setAll(visible: boolean): void {
   padding: var(--space-1);
   border-radius: var(--radius);
 }
+.list.manage li {
+  grid-template-columns: auto auto minmax(0, 1fr);
+}
 /* Under the name, so the name keeps the whole width. */
 .row-actions {
   grid-column: -2;
   justify-self: end;
 }
+.manage-box {
+  grid-column: 1 / -1;
+}
+.grip {
+  display: flex;
+  padding: var(--space-1) 0;
+  color: var(--color-text-muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
 .editing-by {
   white-space: nowrap;
+}
+.list li.dragging {
+  outline: 1px dashed var(--color-accent);
 }
 .list li:hover {
   background: var(--color-surface-raised);

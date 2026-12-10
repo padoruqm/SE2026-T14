@@ -8,12 +8,15 @@ import BaseLayerSwitch from '@/features/map/BaseLayerSwitch.vue'
 import ConfirmDialog from '@/features/map/ConfirmDialog.vue'
 import { describeMapError } from '@/features/map/errors'
 import FootprintMap, { type BaseLayerId } from '@/features/map/FootprintMap.vue'
-import { formatBytes, formatPointCount } from '@/features/map/format'
+import { formatArea, formatBytes, formatPointCount } from '@/features/map/format'
 import { describeCrs, useLayers } from '@/features/map/layers'
 import L from '@/features/map/leaflet'
 import MapIcon from '@/features/map/MapIcon.vue'
 import MapSidePanel, { type MapPanelTab } from '@/features/map/MapSidePanel.vue'
 import { useFootprints } from '@/features/map/useFootprints'
+import NoteBox from '@/features/people/NoteBox.vue'
+import { ago, doing, usePeople } from '@/features/people/usePresence'
+import { updateProject } from '@/features/projects/api'
 import { editingProject } from '@/features/projects/editing'
 import LockBanner from '@/features/projects/LockBanner.vue'
 import { useProjectLock } from '@/features/projects/useProjectLock'
@@ -22,6 +25,7 @@ import AppIcon from '@/shared/AppIcon.vue'
 import InspectPanel from './InspectPanel.vue'
 import { ringContains, ringToLatLngs } from './mapStyle'
 import OverviewLayer from './OverviewLayer.vue'
+import ProjectManage from './ProjectManage.vue'
 import ProjectsPanel from './ProjectsPanel.vue'
 import { useWorkspace } from './useWorkspace'
 
@@ -340,6 +344,16 @@ function selectLayer(layerId: string): void {
   layerState.select(layerId)
   fmap.value?.fitToLayer(layerId)
 }
+// Who else is in this project now, and whether someone else holds its lock.
+const { inProject } = usePeople()
+const othersHere = computed(() => inProject(projectId.value))
+const otherEditor = computed(
+  () => othersHere.value.find((person) => person.editing?.projectId === projectId.value) ?? null,
+)
+async function saveProjectNote(note: string): Promise<void> {
+  await updateProject(projectId.value, { note })
+  await workspace.reload()
+}
 
 // Removing a tile: its file goes.
 const tileToDelete = ref<{ id: string; name: string } | null>(null)
@@ -370,6 +384,13 @@ async function confirmDeleteTile(): Promise<void> {
   }
 }
 
+async function onProjectDeleted(): Promise<void> {
+  editingId.value = null
+  navigate(null)
+  await workspace.reload()
+}
+const formatDate = (iso: string | undefined) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—'
 async function onUploaded(id: string): Promise<void> {
   await workspace.reload()
   if (id === projectId.value) await reload()
@@ -524,8 +545,15 @@ onBeforeUnmount(() => {
             </dd>
             <dt>CRS</dt>
             <dd>{{ open.project.crs ?? '—' }}</dd>
-            <dt>Created by</dt>
-            <dd>{{ open.project.createdBy }}</dd>
+            <template v-if="open.project.stats">
+              <dt>Points</dt>
+              <dd>
+                {{ formatPointCount(open.project.stats.pointCount) }} ·
+                {{ formatArea(open.project.stats.areaKm2) }}
+              </dd>
+            </template>
+            <dt>Created</dt>
+            <dd>{{ formatDate(open.project.createdAt) }} by {{ open.project.createdBy }}</dd>
             <dt>Editing</dt>
             <dd>
               <template v-if="editing && lock.state.value === 'held'">You</template>
@@ -533,6 +561,37 @@ onBeforeUnmount(() => {
               <template v-else>Nobody</template>
             </dd>
           </dl>
+          <div v-if="othersHere.length" class="here-now">
+            <span class="here-label">Here now:</span>
+            <span
+              v-for="person in othersHere"
+              :key="person.username"
+              class="here-person"
+              :class="{ editing: person.editing?.projectId === projectId }"
+              :title="doing(person)"
+            >
+              {{ person.username }}
+              <small>{{
+                person.editing?.projectId === projectId
+                  ? 'editing'
+                  : person.place?.view === '3d'
+                    ? `3D · ${person.place.siteName ?? ''}`
+                    : person.role
+              }}</small>
+            </span>
+          </div>
+          <p v-if="otherEditor && !editing" class="other-editing" role="status">
+            <strong>{{ otherEditor.username }}</strong> is editing this project ({{
+              ago(otherEditor.editing!.since)
+            }}). You can look; wait for them to press Done editing before changing it.
+          </p>
+          <NoteBox
+            v-if="open"
+            :note="open.project.note"
+            :can-edit="canEdit"
+            :editor="auth.isEditor.value"
+            :save="saveProjectNote"
+          />
           <div class="actions">
             <button type="button" @click="fmap?.fitToData()"><MapIcon name="fit" /> Zoom</button>
             <button
@@ -564,6 +623,15 @@ onBeforeUnmount(() => {
             </button>
             <span v-if="!canEdit" class="muted">Press Edit to use these.</span>
           </div>
+          <details v-if="auth.isEditor.value && open" class="manage-project">
+            <summary>Manage project</summary>
+            <ProjectManage
+              :entry="open"
+              :holds-lock="canEdit"
+              @changed="workspace.reload()"
+              @deleted="onProjectDeleted"
+            />
+          </details>
           <MapSidePanel
             v-model:tab="projectTab"
             embedded
@@ -608,8 +676,11 @@ onBeforeUnmount(() => {
             <h2>Projects</h2>
             <ProjectsPanel
               :workspace="workspace"
+              :can-manage="auth.isEditor.value"
+              :editing-id="canEdit ? projectId : null"
               @open="navigate($event)"
               @zoom="fit(projectBounds($event))"
+              @deleted="workspace.reload()"
             />
             <section class="new-data">
               <h2>{{ auth.isEditor.value ? 'New project from files' : 'Inspect files' }}</h2>
@@ -951,6 +1022,44 @@ onBeforeUnmount(() => {
   .map-controls {
     left: 56px;
   }
+}
+.here-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+.here-label {
+  color: var(--color-text-muted);
+}
+.here-person {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+}
+.here-person small {
+  color: var(--color-text-muted);
+}
+.here-person.editing {
+  border-color: var(--color-warning);
+}
+.other-editing {
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: rgb(227 179 65 / 10%);
+  font-size: var(--text-sm);
+}
+.manage-project summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-2);
 }
 </style>
 

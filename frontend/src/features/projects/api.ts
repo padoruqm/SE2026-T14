@@ -7,6 +7,30 @@ export interface ProjectLock {
   expiresAt: string
 }
 
+export type SiteStatus = 'empty' | 'building' | 'ready' | 'stale' | 'failed'
+
+/** `stats` of a project (SPEC section 6, Projects): totals for the projects page. */
+export interface ProjectStats {
+  pointCount: number
+  /** The default layer's area. */
+  areaKm2: number
+  siteStatusCounts: Record<SiteStatus, number>
+  /** Exports that are not hidden. */
+  exportCount: number
+  latestExportAt: string | null
+  annotationCount: number
+  lastActivityAt: string
+}
+
+export type LonLatRing = [number, number][]
+
+/** Tile and site outlines in WGS84 for the small footprint drawing. */
+export interface ProjectThumbnail {
+  bounds: number[] | null
+  tiles: { ring: LonLatRing; inDefaultLayer: boolean }[]
+  sites: { ring: LonLatRing; status: SiteStatus }[]
+}
+
 export interface Project {
   id: string
   name: string
@@ -17,6 +41,14 @@ export interface Project {
   updatedAt: string
   createdBy: string
   lock: ProjectLock | null
+  createdAt?: string
+  stats?: ProjectStats
+  thumbnail?: ProjectThumbnail
+  /** `#rrggbb` on the shared map; null: the palette's colour. */
+  color?: string | null
+  sortOrder?: number | null
+  /** A free note by the editors. */
+  note?: string | null
 }
 
 const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`
@@ -35,13 +67,23 @@ export function getProject(id: string, signal?: AbortSignal): Promise<Project> {
 
 export function updateProject(
   id: string,
-  patch: { name?: string; status?: ProjectStatus },
+  patch: { name?: string; status?: ProjectStatus; note?: string },
 ): Promise<Project> {
   return apiFetch<Project>(projectPath(id), { method: 'PATCH', body: patch })
 }
 
 export function deleteProject(id: string): Promise<void> {
   return apiFetch(projectPath(id), { method: 'DELETE' })
+}
+
+/** Cosmetic, shared by everyone: editors, no lock. */
+export function setProjectColor(id: string, color: string | null): Promise<Project> {
+  return apiFetch<Project>(`${projectPath(id)}/appearance`, { method: 'PUT', body: { color } })
+}
+
+/** The shared order of the projects list. */
+export function setProjectOrder(ids: readonly string[]): Promise<void> {
+  return apiFetch('/api/projects/order', { method: 'PUT', body: { ids } })
 }
 
 /**
