@@ -287,6 +287,7 @@ paths:
                   status: draft
                   tileCount: 0
                   siteCount: 0
+                  createdAt: "2026-12-02T10:00:00.000Z"
                   updatedAt: "2026-12-02T10:00:00.000Z"
                   createdBy: alice
                   lock:
@@ -294,6 +295,15 @@ paths:
                     expiresAt: "2026-12-02T10:10:00.000Z"
                   layers: []
                   defaultLayerId: null
+                  stats:
+                    pointCount: 0
+                    areaKm2: 0
+                    siteStatusCounts: { empty: 0, building: 0, ready: 0, stale: 0, failed: 0 }
+                    exportCount: 0
+                    latestExportAt: null
+                    annotationCount: 0
+                    lastActivityAt: "2026-12-02T10:00:00.000Z"
+                  thumbnail: { bounds: null, tiles: [], sites: [] }
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "500":

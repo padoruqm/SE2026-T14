@@ -53,6 +53,34 @@ export type PasswordChange = {
     new: string;
 };
 
+/**
+ * ProjectOrder
+ */
+export type ProjectOrder = {
+    /**
+     * Ids
+     */
+    ids: Array<string>;
+};
+
+/**
+ * PresenceReport
+ */
+export type PresenceReport = {
+    /**
+     * View
+     */
+    view?: 'map' | '3d' | 'other';
+    /**
+     * Projectid
+     */
+    projectId?: string | null;
+    /**
+     * Siteid
+     */
+    siteId?: string | null;
+};
+
 export type ProjectStatus = 'draft' | 'active' | 'paused';
 
 export type Lock = {
@@ -101,7 +129,82 @@ export type Project = {
      *
      */
     defaultLayerId: string | null;
+    createdAt: string;
+    stats: ProjectStats;
+    thumbnail: ProjectThumbnail;
+    /**
+     * #rrggbb of the project on the shared map; null for the palette's colour
+     */
+    color?: string | null;
+    /**
+     * Place in the shared projects list; null sorts last
+     */
+    sortOrder?: number | null;
+    /**
+     * A free note written by editors
+     */
+    note?: string | null;
 };
+
+/**
+ * Totals for the projects list, read in a fixed number of queries for all projects.
+ */
+export type ProjectStats = {
+    /**
+     * Points in all tiles of all layers
+     */
+    pointCount: number;
+    /**
+     * Area of the default layer (the largest survey; other surveys overlap it)
+     */
+    areaKm2: number;
+    siteStatusCounts: {
+        empty: number;
+        building: number;
+        ready: number;
+        stale: number;
+        failed: number;
+    };
+    /**
+     * Exports that are not hidden (the same count for editors and viewers)
+     */
+    exportCount: number;
+    /**
+     * The newest export that is not hidden
+     */
+    latestExportAt: string | null;
+    annotationCount: number;
+    /**
+     * The latest of the project's own update, tile uploads, site changes
+     * (builds included), exports that are not hidden and annotation
+     * changes. Deletions are not tracked.
+     *
+     */
+    lastActivityAt: string;
+};
+
+/**
+ * Outlines for a small overview drawing; coordinates rounded to 6 decimals.
+ */
+export type ProjectThumbnail = {
+    /**
+     * [west, south, east, north] of the tiles and sites; null when there are none
+     */
+    bounds: Array<number> | null;
+    tiles: Array<{
+        ring: LonLatRing;
+        inDefaultLayer: boolean;
+    }>;
+    sites: Array<{
+        ring: LonLatRing;
+        status: SiteStatus;
+    }>;
+};
+
+/**
+ * A closed ring of [lon, lat] (WGS84)
+ */
+export type LonLatRing = Array<Array<number>>;
 
 export type SiteStatus = 'empty' | 'building' | 'ready' | 'stale' | 'failed';
 
@@ -139,6 +242,10 @@ export type Site = {
     createdBy: string;
     createdAt: string;
     updatedAt: string;
+    /**
+     * A free note written by editors
+     */
+    note?: string | null;
 };
 
 export type SiteCreate = {
@@ -163,6 +270,10 @@ export type SiteUpdate = {
         number
     ]> | null;
     recipe?: Recipe | null;
+    /**
+     * The new note; an empty string clears it
+     */
+    note?: string;
 };
 
 export type Recipe = {
@@ -232,6 +343,10 @@ export type ProjectCreate = {
 export type ProjectUpdate = {
     name?: string;
     status?: ProjectStatus;
+    /**
+     * The new note; an empty string clears it
+     */
+    note?: string;
 };
 
 export type PointCloud = {
@@ -337,6 +452,331 @@ export type ErrorResponse = {
             [key: string]: unknown;
         };
     };
+};
+
+/**
+ * Person
+ */
+export type Person = {
+    /**
+     * Username
+     */
+    username: string;
+    /**
+     * Role
+     */
+    role: 'admin' | 'editor' | 'viewer';
+    /**
+     * Online
+     */
+    online: boolean;
+    /**
+     * Lastseenat
+     */
+    lastSeenAt: string | null;
+    /**
+     * Where the person is, while online
+     */
+    place: Place | null;
+    /**
+     * The project whose editing lock the person holds
+     */
+    editing: Editing | null;
+};
+
+/**
+ * Place
+ */
+export type Place = {
+    /**
+     * View
+     */
+    view: 'map' | '3d' | 'other';
+    /**
+     * Projectid
+     */
+    projectId: string | null;
+    /**
+     * Projectname
+     */
+    projectName: string | null;
+    /**
+     * Siteid
+     */
+    siteId: string | null;
+    /**
+     * Sitename
+     */
+    siteName: string | null;
+};
+
+/**
+ * Editing
+ */
+export type Editing = {
+    /**
+     * Projectid
+     */
+    projectId: string;
+    /**
+     * Projectname
+     */
+    projectName: string;
+    /**
+     * Since
+     */
+    since: string;
+};
+
+/**
+ * ProjectResponse
+ */
+export type ProjectResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Crs
+     */
+    crs: string | null;
+    /**
+     * Status
+     */
+    status: 'draft' | 'active' | 'paused';
+    /**
+     * Tilecount
+     */
+    tileCount: number;
+    /**
+     * Sitecount
+     */
+    siteCount: number;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Updatedat
+     */
+    updatedAt: string;
+    /**
+     * Createdby
+     *
+     * Username of the creator
+     */
+    createdBy: string;
+    lock: LockResponse | null;
+    /**
+     * Layers
+     */
+    layers: Array<LayerResponse>;
+    /**
+     * Defaultlayerid
+     */
+    defaultLayerId: string | null;
+    stats: ProjectStatsResponse;
+    thumbnail: ThumbnailResponse;
+    /**
+     * Color
+     *
+     * #rrggbb on the map; null: palette
+     */
+    color?: string | null;
+    /**
+     * Sortorder
+     */
+    sortOrder?: number | null;
+    /**
+     * Note
+     */
+    note?: string | null;
+};
+
+/**
+ * LockResponse
+ */
+export type LockResponse = {
+    /**
+     * Heldby
+     */
+    heldBy: string;
+    /**
+     * Expiresat
+     */
+    expiresAt: string;
+};
+
+/**
+ * LayerResponse
+ */
+export type LayerResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Tilecount
+     */
+    tileCount: number;
+    /**
+     * Pointcount
+     */
+    pointCount: number;
+    /**
+     * Crs
+     */
+    crs: string;
+    /**
+     * Areakm2
+     */
+    areaKm2: number;
+    /**
+     * Bounds Wgs84
+     *
+     * [west, south, east, north] in degrees (WGS84)
+     */
+    bounds_wgs84: [
+        number,
+        number,
+        number,
+        number
+    ];
+};
+
+/**
+ * ThumbnailResponse
+ */
+export type ThumbnailResponse = {
+    /**
+     * Bounds
+     *
+     * [west, south, east, north] of tiles and sites; null when empty
+     */
+    bounds: Array<number> | null;
+    /**
+     * Tiles
+     */
+    tiles: Array<ThumbnailTileResponse>;
+    /**
+     * Sites
+     */
+    sites: Array<ThumbnailSiteResponse>;
+};
+
+/**
+ * ThumbnailTileResponse
+ */
+export type ThumbnailTileResponse = {
+    /**
+     * Ring
+     *
+     * Closed WGS84 ring [[lon, lat], ...]
+     */
+    ring: Array<Array<number>>;
+    /**
+     * Indefaultlayer
+     */
+    inDefaultLayer: boolean;
+};
+
+/**
+ * ThumbnailSiteResponse
+ */
+export type ThumbnailSiteResponse = {
+    /**
+     * Ring
+     *
+     * Closed WGS84 ring [[lon, lat], ...]
+     */
+    ring: Array<Array<number>>;
+    /**
+     * Status
+     */
+    status: 'empty' | 'building' | 'ready' | 'stale' | 'failed';
+};
+
+/**
+ * ProjectStatsResponse
+ */
+export type ProjectStatsResponse = {
+    /**
+     * Pointcount
+     *
+     * Points in all tiles of all layers
+     */
+    pointCount: number;
+    /**
+     * Areakm2
+     *
+     * Area of the default layer (the largest survey; others overlap it)
+     */
+    areaKm2: number;
+    siteStatusCounts: SiteStatusCounts;
+    /**
+     * Exportcount
+     *
+     * Exports not hidden (also for editors)
+     */
+    exportCount: number;
+    /**
+     * Latestexportat
+     */
+    latestExportAt: string | null;
+    /**
+     * Annotationcount
+     */
+    annotationCount: number;
+    /**
+     * Lastactivityat
+     *
+     * Latest of the project update, tile uploads, site changes, exports and annotation changes
+     */
+    lastActivityAt: string;
+};
+
+/**
+ * SiteStatusCounts
+ */
+export type SiteStatusCounts = {
+    /**
+     * Empty
+     */
+    empty: number;
+    /**
+     * Building
+     */
+    building: number;
+    /**
+     * Ready
+     */
+    ready: number;
+    /**
+     * Stale
+     */
+    stale: number;
+    /**
+     * Failed
+     */
+    failed: number;
+};
+
+/**
+ * ProjectAppearance
+ */
+export type ProjectAppearance = {
+    /**
+     * Color
+     */
+    color: string | null;
 };
 
 export type Layer = {
@@ -761,6 +1201,81 @@ export type ChangePasswordResponses = {
 };
 
 export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
+export type OrderProjectsData = {
+    body: ProjectOrder;
+    path?: never;
+    query?: never;
+    url: '/api/projects/order';
+};
+
+export type OrderProjectsErrors = {
+    /**
+     * No valid session
+     */
+    401: ErrorResponse;
+    /**
+     * The user is not an editor
+     */
+    403: ErrorResponse;
+    /**
+     * Invalid request
+     */
+    422: ErrorResponse;
+};
+
+export type OrderProjectsError = OrderProjectsErrors[keyof OrderProjectsErrors];
+
+export type OrderProjectsResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type OrderProjectsResponse = OrderProjectsResponses[keyof OrderProjectsResponses];
+
+export type SetProjectAppearanceData = {
+    body: ProjectAppearance;
+    path: {
+        /**
+         * Project Id
+         */
+        project_id: string;
+    };
+    query?: never;
+    url: '/api/projects/{project_id}/appearance';
+};
+
+export type SetProjectAppearanceErrors = {
+    /**
+     * No valid session
+     */
+    401: ErrorResponse;
+    /**
+     * The user is not an editor
+     */
+    403: ErrorResponse;
+    /**
+     * Project not found
+     */
+    404: ErrorResponse;
+    /**
+     * Invalid request
+     */
+    422: ErrorResponse;
+};
+
+export type SetProjectAppearanceError = SetProjectAppearanceErrors[keyof SetProjectAppearanceErrors];
+
+export type SetProjectAppearanceResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProjectResponse;
+};
+
+export type SetProjectAppearanceResponse = SetProjectAppearanceResponses[keyof SetProjectAppearanceResponses];
 
 export type GetLimitsData = {
     body?: never;
@@ -2039,3 +2554,59 @@ export type InspectFilesResponses = {
 };
 
 export type InspectFilesResponse = InspectFilesResponses[keyof InspectFilesResponses];
+
+export type ListPresenceData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/presence';
+};
+
+export type ListPresenceErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+};
+
+export type ListPresenceError = ListPresenceErrors[keyof ListPresenceErrors];
+
+export type ListPresenceResponses = {
+    /**
+     * Response List Presence Api Presence Get
+     *
+     * Successful Response
+     */
+    200: Array<Person>;
+};
+
+export type ListPresenceResponse = ListPresenceResponses[keyof ListPresenceResponses];
+
+export type ReportPresenceData = {
+    body: PresenceReport;
+    path?: never;
+    query?: never;
+    url: '/api/presence';
+};
+
+export type ReportPresenceErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type ReportPresenceError = ReportPresenceErrors[keyof ReportPresenceErrors];
+
+export type ReportPresenceResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ReportPresenceResponse = ReportPresenceResponses[keyof ReportPresenceResponses];
