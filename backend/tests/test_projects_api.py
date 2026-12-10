@@ -38,30 +38,55 @@ class ProjectsApiTest(unittest.TestCase):
                 "status",
                 "tileCount",
                 "siteCount",
-                "defaultLayerId",
-                "layers",
+                "createdAt",
                 "updatedAt",
                 "createdBy",
                 "lock",
+                "layers",
+                "defaultLayerId",
+                "stats",
+                "thumbnail",
+                "color",
+                "sortOrder",
+                "note",
             },
             set(project),
         )
         self.assertTrue(project["id"].startswith("prj_"))
         self.assertEqual("North block", project["name"])
         self.assertEqual(
-            (None, "draft", 0, 0, None, [], "alice", None),
+            (None, "draft", 0, 0, "alice", None),
             (
                 project["crs"],
                 project["status"],
                 project["tileCount"],
                 project["siteCount"],
-                project["defaultLayerId"],
-                project["layers"],
                 project["createdBy"],
                 project["lock"],
             ),
         )
         self.assertEqual("2026-12-02T10:00:00.000Z", project["updatedAt"])
+        self.assertEqual(([], None), (project["layers"], project["defaultLayerId"]))
+        self.assertEqual("2026-12-02T10:00:00.000Z", project["createdAt"])
+        self.assertEqual(
+            {
+                "pointCount": 0,
+                "areaKm2": 0.0,
+                "siteStatusCounts": {
+                    "empty": 0,
+                    "building": 0,
+                    "ready": 0,
+                    "stale": 0,
+                    "failed": 0,
+                },
+                "exportCount": 0,
+                "latestExportAt": None,
+                "annotationCount": 0,
+                "lastActivityAt": "2026-12-02T10:00:00.000Z",
+            },
+            project["stats"],
+        )
+        self.assertEqual({"bounds": None, "tiles": [], "sites": []}, project["thumbnail"])
 
     def test_create_rejects_an_empty_or_unknown_field(self) -> None:
         for body in ({"name": "  "}, {}, {"name": "x", "crs": "EPSG:1"}):
@@ -71,7 +96,7 @@ class ProjectsApiTest(unittest.TestCase):
                 self.assertEqual(422, response.status_code)
                 self.assertEqual("VALIDATION_ERROR", response.json()["error"]["code"])
 
-    def test_list_is_newest_update_first_and_open_to_viewers(self) -> None:
+    def test_list_is_in_creation_order_until_reordered_and_open_to_viewers(self) -> None:
         first = self._create("First")
         self.clock.advance(5)
         second = self._create("Second")
@@ -79,7 +104,7 @@ class ProjectsApiTest(unittest.TestCase):
         listed = self.viewer.get("/api/projects")
 
         self.assertEqual(200, listed.status_code)
-        self.assertEqual([second["id"], first["id"]], [p["id"] for p in listed.json()])
+        self.assertEqual([first["id"], second["id"]], [p["id"] for p in listed.json()])
 
     def test_get_returns_the_project_or_404(self) -> None:
         project = self._create()

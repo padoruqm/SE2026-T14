@@ -157,6 +157,91 @@ paths:
       security:
       - cookieAuth: []
 
+  /api/projects/order:
+    put:
+      summary: Order Projects
+      description: 'The shared order of the projects list (cosmetic: editors, no lock).'
+      operationId: orderProjects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectOrder'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: No valid session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The user is not an editor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/projects/{project_id}/appearance:
+    put:
+      summary: Set Project Appearance
+      description: 'The project''s colour on the map (cosmetic: editors, no lock).'
+      operationId: setProjectAppearance
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectAppearance'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResponse'
+        '401':
+          description: No valid session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The user is not an editor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/limits:
     get:
       tags: [auth]
@@ -1181,6 +1266,46 @@ paths:
       security:
       - cookieAuth: []
 
+  /api/presence:
+    get:
+      summary: List Presence
+      operationId: listPresence
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Person'
+                type: array
+                title: Response List Presence Api Presence Get
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+    post:
+      summary: Report Presence
+      operationId: reportPresence
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PresenceReport'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
 components:
   securitySchemes:
     cookieAuth:
@@ -1284,6 +1409,44 @@ components:
       - new
       title: PasswordChange
 
+    ProjectOrder:
+      properties:
+        ids:
+          items:
+            type: string
+          type: array
+          maxItems: 1000
+          title: Ids
+      additionalProperties: false
+      type: object
+      required:
+      - ids
+      title: ProjectOrder
+    PresenceReport:
+      properties:
+        view:
+          type: string
+          enum:
+          - map
+          - 3d
+          - other
+          title: View
+          default: other
+        projectId:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Projectid
+        siteId:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Siteid
+      additionalProperties: false
+      type: object
+      title: PresenceReport
     ProjectStatus:
       type: string
       enum: [draft, active, paused]
@@ -1302,7 +1465,7 @@ components:
 
     Project:
       type: object
-      required: [id, name, crs, status, tileCount, siteCount, updatedAt, createdBy, lock, layers, defaultLayerId]
+      required: [id, name, crs, status, tileCount, siteCount, createdAt, updatedAt, createdBy, lock, layers, defaultLayerId, stats, thumbnail]
       properties:
         id:
           type: string
@@ -1343,6 +1506,96 @@ components:
           description: |
             The layer with the largest total footprint area (ties: most
             points); null without tiles.
+        createdAt:
+          type: string
+          format: date-time
+        stats:
+          $ref: "#/components/schemas/ProjectStats"
+        thumbnail:
+          $ref: "#/components/schemas/ProjectThumbnail"
+        color:
+          type: [string, "null"]
+          description: "#rrggbb of the project on the shared map; null for the palette's colour"
+        sortOrder:
+          type: [integer, "null"]
+          description: Place in the shared projects list; null sorts last
+        note:
+          type: [string, "null"]
+          description: A free note written by editors
+
+    ProjectStats:
+      type: object
+      description: Totals for the projects list, read in a fixed number of queries for all projects.
+      required: [pointCount, areaKm2, siteStatusCounts, exportCount, latestExportAt, annotationCount, lastActivityAt]
+      properties:
+        pointCount:
+          type: integer
+          minimum: 0
+          description: Points in all tiles of all layers
+        areaKm2:
+          type: number
+          description: Area of the default layer (the largest survey; other surveys overlap it)
+        siteStatusCounts:
+          type: object
+          required: [empty, building, ready, stale, failed]
+          properties:
+            empty: { type: integer, minimum: 0 }
+            building: { type: integer, minimum: 0 }
+            ready: { type: integer, minimum: 0 }
+            stale: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+        exportCount:
+          type: integer
+          minimum: 0
+          description: Exports that are not hidden (the same count for editors and viewers)
+        latestExportAt:
+          type: [string, "null"]
+          format: date-time
+          description: The newest export that is not hidden
+        annotationCount: { type: integer, minimum: 0 }
+        lastActivityAt:
+          type: string
+          format: date-time
+          description: |
+            The latest of the project's own update, tile uploads, site changes
+            (builds included), exports that are not hidden and annotation
+            changes. Deletions are not tracked.
+
+    ProjectThumbnail:
+      type: object
+      description: Outlines for a small overview drawing; coordinates rounded to 6 decimals.
+      required: [bounds, tiles, sites]
+      properties:
+        bounds:
+          type: [array, "null"]
+          description: "[west, south, east, north] of the tiles and sites; null when there are none"
+          items: { type: number }
+        tiles:
+          type: array
+          items:
+            type: object
+            required: [ring, inDefaultLayer]
+            properties:
+              ring:
+                $ref: "#/components/schemas/LonLatRing"
+              inDefaultLayer: { type: boolean }
+        sites:
+          type: array
+          items:
+            type: object
+            required: [ring, status]
+            properties:
+              ring:
+                $ref: "#/components/schemas/LonLatRing"
+              status:
+                $ref: "#/components/schemas/SiteStatus"
+
+    LonLatRing:
+      type: array
+      description: A closed ring of [lon, lat] (WGS84)
+      items:
+        type: array
+        items: { type: number }
 
     SiteStatus:
       type: string
@@ -1396,6 +1649,9 @@ components:
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        note:
+          type: [string, "null"]
+          description: A free note written by editors
 
     SiteCreate:
       type: object
@@ -1438,6 +1694,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Recipe"
             - type: "null"
+        note:
+          type: string
+          maxLength: 4000
+          description: The new note; an empty string clears it
 
     Recipe:
       type: object
@@ -1559,6 +1819,10 @@ components:
           maxLength: 200
         status:
           $ref: "#/components/schemas/ProjectStatus"
+        note:
+          type: string
+          maxLength: 4000
+          description: The new note; an empty string clears it
 
     PointCloud:
       type: object
@@ -1744,6 +2008,381 @@ components:
               type: object
               additionalProperties: true
 
+    Person:
+      properties:
+        username:
+          type: string
+          title: Username
+        role:
+          type: string
+          enum:
+          - admin
+          - editor
+          - viewer
+          title: Role
+        online:
+          type: boolean
+          title: Online
+        lastSeenAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastseenat
+        place:
+          anyOf:
+          - $ref: '#/components/schemas/Place'
+          - type: 'null'
+          description: Where the person is, while online
+        editing:
+          anyOf:
+          - $ref: '#/components/schemas/Editing'
+          - type: 'null'
+          description: The project whose editing lock the person holds
+      type: object
+      required:
+      - username
+      - role
+      - online
+      - lastSeenAt
+      - place
+      - editing
+      title: Person
+    Place:
+      properties:
+        view:
+          type: string
+          enum:
+          - map
+          - 3d
+          - other
+          title: View
+        projectId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectid
+        projectName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectname
+        siteId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Siteid
+        siteName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sitename
+      type: object
+      required:
+      - view
+      - projectId
+      - projectName
+      - siteId
+      - siteName
+      title: Place
+    Editing:
+      properties:
+        projectId:
+          type: string
+          title: Projectid
+        projectName:
+          type: string
+          title: Projectname
+        since:
+          type: string
+          title: Since
+      type: object
+      required:
+      - projectId
+      - projectName
+      - since
+      title: Editing
+    ProjectResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        crs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Crs
+        status:
+          type: string
+          enum:
+          - draft
+          - active
+          - paused
+          title: Status
+        tileCount:
+          type: integer
+          title: Tilecount
+        siteCount:
+          type: integer
+          title: Sitecount
+        createdAt:
+          type: string
+          title: Createdat
+        updatedAt:
+          type: string
+          title: Updatedat
+        createdBy:
+          type: string
+          title: Createdby
+          description: Username of the creator
+        lock:
+          anyOf:
+          - $ref: '#/components/schemas/LockResponse'
+          - type: 'null'
+        layers:
+          items:
+            $ref: '#/components/schemas/LayerResponse'
+          type: array
+          title: Layers
+        defaultLayerId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Defaultlayerid
+        stats:
+          $ref: '#/components/schemas/ProjectStatsResponse'
+        thumbnail:
+          $ref: '#/components/schemas/ThumbnailResponse'
+        color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Color
+          description: '#rrggbb on the map; null: palette'
+        sortOrder:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sortorder
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+      type: object
+      required:
+      - id
+      - name
+      - crs
+      - status
+      - tileCount
+      - siteCount
+      - createdAt
+      - updatedAt
+      - createdBy
+      - lock
+      - layers
+      - defaultLayerId
+      - stats
+      - thumbnail
+      title: ProjectResponse
+    LockResponse:
+      properties:
+        heldBy:
+          type: string
+          title: Heldby
+        expiresAt:
+          type: string
+          title: Expiresat
+      type: object
+      required:
+      - heldBy
+      - expiresAt
+      title: LockResponse
+    LayerResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        label:
+          type: string
+          title: Label
+        tileCount:
+          type: integer
+          title: Tilecount
+        pointCount:
+          type: integer
+          title: Pointcount
+        crs:
+          type: string
+          title: Crs
+        areaKm2:
+          type: number
+          title: Areakm2
+        bounds_wgs84:
+          items:
+            type: number
+          type: array
+          maxItems: 4
+          minItems: 4
+          title: Bounds Wgs84
+          description: '[west, south, east, north] in degrees (WGS84)'
+      type: object
+      required:
+      - id
+      - label
+      - tileCount
+      - pointCount
+      - crs
+      - areaKm2
+      - bounds_wgs84
+      title: LayerResponse
+    ThumbnailResponse:
+      properties:
+        bounds:
+          anyOf:
+          - items:
+              type: number
+            type: array
+          - type: 'null'
+          title: Bounds
+          description: '[west, south, east, north] of tiles and sites; null when empty'
+        tiles:
+          items:
+            $ref: '#/components/schemas/ThumbnailTileResponse'
+          type: array
+          title: Tiles
+        sites:
+          items:
+            $ref: '#/components/schemas/ThumbnailSiteResponse'
+          type: array
+          title: Sites
+      type: object
+      required:
+      - bounds
+      - tiles
+      - sites
+      title: ThumbnailResponse
+    ThumbnailTileResponse:
+      properties:
+        ring:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Ring
+          description: Closed WGS84 ring [[lon, lat], ...]
+        inDefaultLayer:
+          type: boolean
+          title: Indefaultlayer
+      type: object
+      required:
+      - ring
+      - inDefaultLayer
+      title: ThumbnailTileResponse
+    ThumbnailSiteResponse:
+      properties:
+        ring:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Ring
+          description: Closed WGS84 ring [[lon, lat], ...]
+        status:
+          type: string
+          enum:
+          - empty
+          - building
+          - ready
+          - stale
+          - failed
+          title: Status
+      type: object
+      required:
+      - ring
+      - status
+      title: ThumbnailSiteResponse
+    ProjectStatsResponse:
+      properties:
+        pointCount:
+          type: integer
+          title: Pointcount
+          description: Points in all tiles of all layers
+        areaKm2:
+          type: number
+          title: Areakm2
+          description: Area of the default layer (the largest survey; others overlap it)
+        siteStatusCounts:
+          $ref: '#/components/schemas/SiteStatusCounts'
+        exportCount:
+          type: integer
+          title: Exportcount
+          description: Exports not hidden (also for editors)
+        latestExportAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Latestexportat
+        annotationCount:
+          type: integer
+          title: Annotationcount
+        lastActivityAt:
+          type: string
+          title: Lastactivityat
+          description: Latest of the project update, tile uploads, site changes, exports and annotation changes
+      type: object
+      required:
+      - pointCount
+      - areaKm2
+      - siteStatusCounts
+      - exportCount
+      - latestExportAt
+      - annotationCount
+      - lastActivityAt
+      title: ProjectStatsResponse
+    SiteStatusCounts:
+      properties:
+        empty:
+          type: integer
+          title: Empty
+        building:
+          type: integer
+          title: Building
+        ready:
+          type: integer
+          title: Ready
+        stale:
+          type: integer
+          title: Stale
+        failed:
+          type: integer
+          title: Failed
+      type: object
+      required:
+      - empty
+      - building
+      - ready
+      - stale
+      - failed
+      title: SiteStatusCounts
+    ProjectAppearance:
+      properties:
+        color:
+          anyOf:
+          - type: string
+            pattern: ^#[0-9a-fA-F]{6}$
+          - type: 'null'
+          title: Color
+      additionalProperties: false
+      type: object
+      required:
+      - color
+      title: ProjectAppearance
     Layer:
       type: object
       required: [id, label, tileCount, pointCount, crs, areaKm2, bounds_wgs84]

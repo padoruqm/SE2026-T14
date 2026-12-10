@@ -49,6 +49,7 @@ class SiteResponse(BaseModel):
     createdBy: str = Field(description="Username of the creator")
     createdAt: str
     updatedAt: str
+    note: str | None = None
 
     @classmethod
     def from_site(cls, site: Site) -> SiteResponse:
@@ -75,6 +76,7 @@ class SiteResponse(BaseModel):
             createdBy=site.created_by,
             createdAt=site.created_at,
             updatedAt=site.updated_at,
+            note=site.note,
         )
 
 
@@ -96,6 +98,7 @@ class SiteUpdate(BaseModel):
     name: SiteName | None = None
     polygon: _Polygon | None = None
     recipe: dict[str, Any] | None = None
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] | None = None
 
 
 _READ_ERRORS: dict[int | str, dict[str, Any]] = {
@@ -211,7 +214,7 @@ def update_site(
         except RecipeError as exc:
             raise InvalidRequestError(["body", "recipe", *exc.location], str(exc)) from exc
     return SiteResponse.from_site(
-        service.update_site(db, site, clock(), body.name, body.polygon, recipe)
+        service.update_site(db, site, clock(), body.name, body.polygon, recipe, body.note)
     )
 
 

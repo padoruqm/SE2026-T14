@@ -60,6 +60,7 @@ class SiteCrudTest(SiteApiCase):
                 "createdBy",
                 "createdAt",
                 "updatedAt",
+                "note",
             },
             set(site),
         )
