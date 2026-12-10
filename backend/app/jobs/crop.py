@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from app.core.errors import ConflictError, InvalidRequestError
 from app.jobs.store import Job, JobError, JobState, JobStore
@@ -16,6 +17,7 @@ from app.processing.errors import (
     ProcessorUnavailableError,
 )
 from app.services.crop_bounds import CropBoundsError, validate_crop_bounds
+from app.services.crop_polygon import CropPolygonError, validate_crop_polygon
 from app.services.datasets import DatasetService
 from app.services.las_metadata import LasBounds, LasMetadata
 from app.storage.local import LocalDatasetStorage
@@ -41,7 +43,8 @@ class _JobFailed(Exception):
 
 
 class CropJobRunner:
-    """Crop a point cloud to a box in the background and register the result.
+    """Crop a point cloud to a box or a polygon in the background and register the
+    result.
 
     A job runs PDAL to crop the stored file, rejects an empty result, converts the
     cropped file for the viewer and registers it as a new point cloud whose
@@ -67,27 +70,48 @@ class CropJobRunner:
         self._slots = asyncio.Semaphore(workers)
         self._tasks: set[asyncio.Task[None]] = set()
 
-    def start(self, point_cloud_id: str, bounds: Mapping[str, float], output_format: str) -> Job:
+    def start(self, point_cloud_id: str, region: Mapping[str, Any], output_format: str) -> Job:
+        """`region` is {"bounds"} or {"polygon", "mode"[, "z_range"]}."""
         dataset = self._datasets.get(point_cloud_id)
         if self._storage.find(point_cloud_id) is None:
             raise ConflictError("This point cloud has no file to crop")
-        try:
-            validate_crop_bounds(bounds, dataset.metadata.bounds)
-        except CropBoundsError as exc:
-            raise InvalidRequestError(["body", "bounds"], str(exc)) from exc
+        region = self._validated_region(region, dataset.metadata.bounds)
+        self._storage.ensure_free()
 
         job = self._store.create("crop", point_cloud_id)
         logger.info("Crop job queued", extra=self._log_context(job))
         stem = PurePosixPath(dataset.filename).stem or "point-cloud"
         task = asyncio.create_task(
-            self._run(job, dict(bounds), output_format, f"{stem}-crop.{output_format}")
+            self._run(job, region, output_format, f"{stem}-crop.{output_format}")
         )
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return job
 
+    @staticmethod
+    def _validated_region(region: Mapping[str, Any], dataset_bounds: LasBounds) -> dict[str, Any]:
+        if "bounds" in region:
+            try:
+                validate_crop_bounds(region["bounds"], dataset_bounds)
+            except CropBoundsError as exc:
+                raise InvalidRequestError(["body", "bounds"], str(exc)) from exc
+            return {"bounds": dict(region["bounds"])}
+
+        z_range = region.get("z_range")
+        try:
+            ring = validate_crop_polygon(region["polygon"], dataset_bounds, z_range)
+        except CropPolygonError as exc:
+            raise InvalidRequestError(["body", exc.field], str(exc)) from exc
+        validated: dict[str, Any] = {
+            "polygon": [list(vertex) for vertex in ring],
+            "mode": region["mode"],
+        }
+        if z_range is not None:
+            validated["z_range"] = dict(z_range)
+        return validated
+
     async def _run(
-        self, job: Job, bounds: dict[str, float], output_format: str, filename: str
+        self, job: Job, region: dict[str, Any], output_format: str, filename: str
     ) -> None:
         async with self._slots:
             staging: Path | None = None
@@ -95,7 +119,7 @@ class CropJobRunner:
                 job.transition_to(JobState.RUNNING)
                 staging = self._storage.new_staging_dir(job.point_cloud_id)
                 result_id = await self._crop_and_register(
-                    job, staging, bounds, output_format, filename
+                    job, staging, region, output_format, filename
                 )
             except _JobFailed as failure:
                 self._fail(job, failure.code, failure.message, failure.log_level)
@@ -113,7 +137,7 @@ class CropJobRunner:
         self,
         job: Job,
         staging: Path,
-        bounds: dict[str, float],
+        region: dict[str, Any],
         output_format: str,
         filename: str,
     ) -> str:
@@ -126,7 +150,7 @@ class CropJobRunner:
             job,
             self._crop,
             ProcessingContext(input_path=source, output_directory=staging / "crop"),
-            {"bounds": bounds, "output_format": output_format},
+            {**region, "output_format": output_format},
             "crop",
         )
         metadata = _read_crop_summary(cropped.metadata_path)

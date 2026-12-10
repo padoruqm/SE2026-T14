@@ -168,7 +168,7 @@ class ProjectsApiTest(unittest.TestCase):
         refused = restarted.post(f"/api/projects/{project['id']}/lock")
         self.assertEqual(409, refused.status_code)
 
-    def test_counts_come_from_the_tile_and_site_tables_when_they_exist(self) -> None:
+    def test_counts_come_from_the_tile_and_site_tables(self) -> None:
         project = self._create()
         db = connect(self.root / "app.db")
         self.addCleanup(db.close)
@@ -184,8 +184,16 @@ class ProjectsApiTest(unittest.TestCase):
             "'layer_t1', 'k', '2026-12-02T10:00:01Z')",
             (project["id"], project["id"]),
         )
-        db.execute("CREATE TABLE sites (id TEXT, project_id TEXT)")
-        db.execute("INSERT INTO sites VALUES ('s1', ?)", (project["id"],))
+        alice_id = db.execute("SELECT id FROM users WHERE username = 'alice'").fetchone()["id"]
+        db.execute(
+            "INSERT INTO sites "
+            "(id, project_id, layer_id, name, crs, polygon_wgs84, polygon_crs, recipe, "
+            "dataset_id, status, error, point_count, bounds, tile_ids, created_by, "
+            "created_at, updated_at) "
+            "VALUES ('s1', ?, 'layer_t1', 'A', 'EPSG:4326', '[]', '[]', '{}', "
+            "NULL, 'empty', NULL, NULL, NULL, '[]', ?, 'now', 'now')",
+            (project["id"], alice_id),
+        )
 
         listed = self.viewer.get("/api/projects").json()[0]
 

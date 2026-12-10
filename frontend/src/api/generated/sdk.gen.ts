@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
+import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -129,9 +129,9 @@ export const createProject = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
- * Delete a project with its tiles, sites and annotations (editor holding the lock)
+ * Delete a project with its tiles and sites (editor holding the lock)
  *
- * Exports stay unless they are deleted separately.
+ * Site datasets are removed with the project.
  */
 export const deleteProject = <ThrowOnError extends boolean = false>(options: Options<DeleteProjectData, ThrowOnError>): RequestResult<DeleteProjectResponses, DeleteProjectErrors, ThrowOnError> => (options.client ?? client).delete<DeleteProjectResponses, DeleteProjectErrors, ThrowOnError>({
     security: [{
@@ -336,11 +336,14 @@ export const convertPointCloud = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
- * Start a job that crops a point cloud to a box
+ * Start a job that crops a point cloud to a box or polygon
  *
- * `bounds` is in world coordinates, the same frame as `metadata.bounds`.
- * The job's `resultId` is the ID of the new point cloud that holds the
- * cropped points; its `sourceId` points back to this one.
+ * Provide exactly one of `bounds` or `polygon`. `bounds` uses world
+ * coordinates, the same frame as `metadata.bounds`. A polygon uses XY
+ * world coordinates and needs `mode: inside` or `outside`; optionally
+ * provide `zRange` to restrict the height. The job's `resultId` is the
+ * ID of the new point cloud that holds the cropped points; its
+ * `sourceId` points back to this one.
  *
  */
 export const cropPointCloud = <ThrowOnError extends boolean = false>(options: Options<CropPointCloudData, ThrowOnError>): RequestResult<CropPointCloudResponses, CropPointCloudErrors, ThrowOnError> => (options.client ?? client).post<CropPointCloudResponses, CropPointCloudErrors, ThrowOnError>({
@@ -433,7 +436,7 @@ export const uploadTile = <ThrowOnError extends boolean = false>(options: Option
  * Deletes the file and the record and recomputes the overlaps of the
  * remaining tiles. Removing the last tile resets the project CRS to null.
  * Sites built from the tile become `stale`. Refused with 409 `CONFLICT`
- * while a site of the project is building or exporting.
+ * while a site of the project is building.
  *
  */
 export const deleteTile = <ThrowOnError extends boolean = false>(options: Options<DeleteTileData, ThrowOnError>): RequestResult<DeleteTileResponses, DeleteTileErrors, ThrowOnError> => (options.client ?? client).delete<DeleteTileResponses, DeleteTileErrors, ThrowOnError>({
@@ -463,6 +466,123 @@ export const getFootprints = <ThrowOnError extends boolean = false>(options: Opt
             type: 'apiKey'
         }],
     url: '/api/projects/{projectId}/footprints',
+    ...options
+});
+
+/**
+ * List a project's sites
+ *
+ * Open to viewers.
+ */
+export const listSites = <ThrowOnError extends boolean = false>(options: Options<ListSitesData, ThrowOnError>): RequestResult<ListSitesResponses, ListSitesErrors, ThrowOnError> => (options.client ?? client).get<ListSitesResponses, ListSitesErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/sites',
+    ...options
+});
+
+/**
+ * Draw a site on one survey layer (editor holding the lock)
+ *
+ * The polygon is a closed or open ring of [longitude, latitude] pairs in
+ * WGS84. It is validated, projected into the selected layer's CRS and
+ * must overlap at least one tile. When `layerId` is omitted, the
+ * project's default layer is used.
+ *
+ */
+export const createSite = <ThrowOnError extends boolean = false>(options: Options<CreateSiteData, ThrowOnError>): RequestResult<CreateSiteResponses, CreateSiteErrors, ThrowOnError> => (options.client ?? client).post<CreateSiteResponses, CreateSiteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/sites',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a site and its current dataset (editor holding the lock)
+ */
+export const deleteSite = <ThrowOnError extends boolean = false>(options: Options<DeleteSiteData, ThrowOnError>): RequestResult<DeleteSiteResponses, DeleteSiteErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSiteResponses, DeleteSiteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/sites/{siteId}',
+    ...options
+});
+
+/**
+ * Get a site
+ *
+ * Open to viewers.
+ */
+export const getSite = <ThrowOnError extends boolean = false>(options: Options<GetSiteData, ThrowOnError>): RequestResult<GetSiteResponses, GetSiteErrors, ThrowOnError> => (options.client ?? client).get<GetSiteResponses, GetSiteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/sites/{siteId}',
+    ...options
+});
+
+/**
+ * Rename, move or change a site's recipe (editor holding the lock)
+ */
+export const updateSite = <ThrowOnError extends boolean = false>(options: Options<UpdateSiteData, ThrowOnError>): RequestResult<UpdateSiteResponses, UpdateSiteErrors, ThrowOnError> => (options.client ?? client).patch<UpdateSiteResponses, UpdateSiteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/sites/{siteId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Estimate the size and build cost of a site
+ *
+ * Estimate point count from the area of its intersecting tiles before applying its recipe.
+ */
+export const estimateSite = <ThrowOnError extends boolean = false>(options: Options<EstimateSiteData, ThrowOnError>): RequestResult<EstimateSiteResponses, EstimateSiteErrors, ThrowOnError> => (options.client ?? client).get<EstimateSiteResponses, EstimateSiteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/sites/{siteId}/estimate',
+    ...options
+});
+
+/**
+ * Build the site's dataset for the 3D viewer (editor holding the lock)
+ *
+ * Crops each intersecting tile of the site's layer to its polygon,
+ * merges the cropped tiles, applies the recipe and converts the result
+ * for the viewer. A failed rebuild leaves the previous dataset available.
+ * Builds above `APP_SITE_MAX_POINTS` are refused.
+ *
+ */
+export const buildSite = <ThrowOnError extends boolean = false>(options: Options<BuildSiteData, ThrowOnError>): RequestResult<BuildSiteResponses, BuildSiteErrors, ThrowOnError> => (options.client ?? client).post<BuildSiteResponses, BuildSiteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/sites/{siteId}/build',
     ...options
 });
 

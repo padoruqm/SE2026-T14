@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import shutil
 import struct
 import tempfile
@@ -116,6 +117,50 @@ UPPER_Z = {
 BETWEEN_POINTS = {**MIDDLE, "minX": 500_012.0, "maxX": 500_018.0}
 
 
+def _world(*local: tuple[float, float]) -> list[list[float]]:
+    return [[ORIGIN[0] + x, ORIGIN[1] + y] for x, y in local]
+
+
+# A diamond centred between grid points. Its edges satisfy 2|dx| + 3|dy| = 60 and
+# every grid point has dx, dy odd multiples of 5, so none can lie on an edge.
+DIAMOND = _world((15.0, 25.0), (45.0, 45.0), (75.0, 25.0), (45.0, 5.0))
+# A slanted triangle that cuts through the grid; no grid point is near an edge.
+TRIANGLE = _world((-5.0, -5.0), (95.0, -5.0), (45.0, 55.0))
+# Sits between four grid points, so it holds none.
+SLIVER = _world((12.0, 12.0), (18.0, 12.0), (15.0, 18.0))
+# Holds the whole point cloud.
+COVERING = _world((-20.0, -20.0), (120.0, -20.0), (120.0, 80.0), (-20.0, 80.0))
+UPPER_RANGE = {"minZ": 15.5, "maxZ": 25.0}
+
+
+def _in_polygon(point: tuple[float, float, float], polygon: list[list[float]]) -> bool:
+    x, y, _ = point
+    inside = False
+    for (x1, y1), (x2, y2) in zip(polygon, [*polygon[1:], polygon[0]]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            inside = not inside
+    return inside
+
+
+def _edge_distance(point: tuple[float, float, float], polygon: list[list[float]]) -> float:
+    x, y, _ = point
+    nearest = float("inf")
+    for (x1, y1), (x2, y2) in zip(polygon, [*polygon[1:], polygon[0]]):
+        length = (x2 - x1) ** 2 + (y2 - y1) ** 2
+        t = max(0.0, min(1.0, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / length))
+        nearest = min(nearest, math.hypot(x - x1 - t * (x2 - x1), y - y1 - t * (y2 - y1)))
+    return nearest
+
+
+def _kept(polygon, mode: str, z_range=None) -> list[tuple[float, float, float]]:
+    return [
+        point
+        for point in GRID
+        if _in_polygon(point, polygon) == (mode == "inside")
+        and (z_range is None or z_range["minZ"] <= point[2] <= z_range["maxZ"])
+    ]
+
+
 class FixtureTest(unittest.TestCase):
     """Checks the fixture itself, so the flow tests below rest on known numbers."""
 
@@ -153,6 +198,20 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual(16.0, _bounds_of(_inside(UPPER_Z))["minZ"])
         self.assertEqual([], _inside(BETWEEN_POINTS))
 
+    def test_the_polygons_keep_a_known_number_of_points_clear_of_every_edge(self) -> None:
+        for polygon in (DIAMOND, TRIANGLE, SLIVER, COVERING):
+            self.assertTrue(all(_edge_distance(p, polygon) > 0.5 for p in GRID))
+
+        self.assertEqual((12, 48), (len(_kept(DIAMOND, "inside")), len(_kept(DIAMOND, "outside"))))
+        self.assertEqual(
+            (30, 30), (len(_kept(TRIANGLE, "inside")), len(_kept(TRIANGLE, "outside")))
+        )
+        self.assertEqual((0, 60), (len(_kept(SLIVER, "inside")), len(_kept(SLIVER, "outside"))))
+        self.assertEqual((60, 0), (len(_kept(COVERING, "inside")), len(_kept(COVERING, "outside"))))
+        self.assertEqual(
+            (10, 19), tuple(len(_kept(DIAMOND, m, UPPER_RANGE)) for m in ("inside", "outside"))
+        )
+
 
 @unittest.skipUnless(shutil.which("pdal"), "PDAL is not installed")
 class CropFlowTest(unittest.TestCase):
@@ -179,10 +238,13 @@ class CropFlowTest(unittest.TestCase):
         self.source_id = upload.json()["id"]
 
     def _crop(self, region: dict[str, float], **body: object) -> dict:
-        response = self.client.post(
-            f"/api/pointcloud/{self.source_id}/crop",
-            json={"bounds": region, **body},
-        )
+        return self._crop_body({"bounds": region, **body})
+
+    def _crop_polygon(self, polygon: list[list[float]], mode: str, **body: object) -> dict:
+        return self._crop_body({"polygon": polygon, "mode": mode, **body})
+
+    def _crop_body(self, body: dict) -> dict:
+        response = self.client.post(f"/api/pointcloud/{self.source_id}/crop", json=body)
         self.assertEqual(202, response.status_code, response.text)
         job_id = response.json()["id"]
         deadline = time.monotonic() + 60
@@ -234,6 +296,66 @@ class CropFlowTest(unittest.TestCase):
         job = self._crop(UPPER_Z)
 
         self._assert_result(job, _inside(UPPER_Z), "grid-crop.laz")
+
+    def test_a_polygon_keeps_exactly_the_points_inside_or_outside_it(self) -> None:
+        for name, polygon in (("diamond", DIAMOND), ("triangle", TRIANGLE)):
+            kept = {}
+            for mode in ("inside", "outside"):
+                with self.subTest(polygon=name, mode=mode):
+                    job = self._crop_polygon(polygon, mode)
+
+                    kept[mode] = _kept(polygon, mode)
+                    self._assert_result(job, kept[mode], "grid-crop.laz")
+            self.assertEqual(len(GRID), len(kept["inside"]) + len(kept["outside"]))
+
+    def test_a_polygon_crop_writes_las_and_laz(self) -> None:
+        for output_format in ("las", "laz"):
+            with self.subTest(output_format=output_format):
+                job = self._crop_polygon(DIAMOND, "inside", outputFormat=output_format)
+
+                self._assert_result(job, _kept(DIAMOND, "inside"), f"grid-crop.{output_format}")
+
+    def test_a_closing_vertex_gives_the_same_result(self) -> None:
+        job = self._crop_polygon([*DIAMOND, DIAMOND[0]], "inside")
+
+        self._assert_result(job, _kept(DIAMOND, "inside"), "grid-crop.laz")
+
+    def test_a_height_range_limits_a_polygon_crop(self) -> None:
+        for mode in ("inside", "outside"):
+            with self.subTest(mode=mode):
+                job = self._crop_polygon(DIAMOND, mode, zRange=UPPER_RANGE)
+
+                expected = _kept(DIAMOND, mode, UPPER_RANGE)
+                self.assertEqual(16.0, _bounds_of(expected)["minZ"])
+                self._assert_result(job, expected, "grid-crop.laz")
+
+    def test_a_polygon_holding_no_points_fails_with_empty_result(self) -> None:
+        for polygon, mode in ((SLIVER, "inside"), (COVERING, "outside")):
+            with self.subTest(mode=mode):
+                job = self._crop_polygon(polygon, mode)
+
+                self.assertEqual("failed", job["state"])
+                self.assertEqual("EMPTY_RESULT", job["error"]["code"])
+                self.assertIsNone(job["resultId"])
+        self.assertEqual(
+            [f"{self.source_id}.las"],
+            sorted(p.name for p in (self.root / "uploads").iterdir()),
+        )
+
+    def test_a_polygon_off_the_point_cloud_is_refused_without_a_job(self) -> None:
+        far = [[x + 10_000.0, y] for x, y in DIAMOND]
+
+        response = self.client.post(
+            f"/api/pointcloud/{self.source_id}/crop",
+            json={"polygon": far, "mode": "inside"},
+        )
+
+        self.assertEqual(422, response.status_code)
+        self.assertEqual("VALIDATION_ERROR", response.json()["error"]["code"])
+        self.assertEqual(
+            [f"{self.source_id}.las"],
+            sorted(p.name for p in (self.root / "uploads").iterdir()),
+        )
 
     def test_a_region_between_points_fails_with_empty_result(self) -> None:
         job = self._crop(BETWEEN_POINTS)

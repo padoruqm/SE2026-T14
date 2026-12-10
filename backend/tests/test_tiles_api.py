@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from auth_fixtures import FakeClock, build_secured_app, signed_in
@@ -527,7 +528,7 @@ class TilesApiTest(unittest.TestCase):
         self.assertEqual(204, self.alice.delete(self.url).status_code)
 
         self.assertFalse((self.root / "projects" / self.project_id).exists())
-        with sqlite3.connect(self.root / "app.db") as connection:
+        with closing(sqlite3.connect(self.root / "app.db")) as connection:
             count = connection.execute("SELECT COUNT(*) FROM tiles").fetchone()[0]
         self.assertEqual(0, count)
 

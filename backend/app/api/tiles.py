@@ -12,12 +12,14 @@ from app.api.datasets import Bounds
 from app.api.deps import get_clock, require_project_lock
 from app.core.clock import Clock
 from app.core.errors import (
+    ConflictError,
     ErrorResponse,
     NotFoundError,
     UnsupportedFileTypeError,
 )
 from app.db import get_db
 from app.services import projects as projects_service
+from app.services import sites as sites_service
 from app.services import tiles as service
 from app.services.tiles import Tile
 
@@ -99,8 +101,17 @@ class LayerFootprintProperties(BaseModel):
     isDefault: bool
 
 
+class SiteFootprintProperties(BaseModel):
+    kind: Literal["site"]
+    id: str
+    name: str
+    status: Literal["empty", "building", "ready", "stale", "failed"]
+    layerId: str
+    pointCount: int | None
+
+
 FootprintProperties = Annotated[
-    TileFootprintProperties | LayerFootprintProperties,
+    TileFootprintProperties | LayerFootprintProperties | SiteFootprintProperties,
     Field(discriminator="kind"),
 ]
 
@@ -206,8 +217,14 @@ def delete_tile(
     clock: Clock = Depends(get_clock),
 ) -> Response:
     now = clock()
+    if any(
+        request.app.state.sites.is_busy(site_id)
+        for site_id in sites_service.project_site_ids(db, project_id)
+    ):
+        raise ConflictError("A site build is still running in this project")
     if not service.remove_tile(db, request.app.state.storage, project_id, tile_id, now):
         raise NotFoundError("Tile not found")
+    sites_service.mark_stale_after_tile_removed(db, project_id, tile_id, now)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -261,5 +278,20 @@ def get_footprints(
             },
         }
         for layer in layers
+    ]
+    features += [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Polygon", "coordinates": [site.polygon_wgs84]},
+            "properties": {
+                "kind": "site",
+                "id": site.id,
+                "name": site.name,
+                "status": site.status,
+                "layerId": site.layer_id,
+                "pointCount": site.point_count,
+            },
+        }
+        for site in sites_service.list_sites(db, project_id)
     ]
     return {"type": "FeatureCollection", "features": features}
