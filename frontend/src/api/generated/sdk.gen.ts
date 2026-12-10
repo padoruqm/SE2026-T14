@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectFootprintsData, GetProjectFootprintsErrors, GetProjectFootprintsResponses, GetProjectResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
+import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -126,89 +126,6 @@ export const createProject = <ThrowOnError extends boolean = false>(options: Opt
         'Content-Type': 'application/json',
         ...options.headers
     }
-});
-
-/**
- * Inspect LAS/LAZ headers before upload
- *
- * Accepts only the file headers and metadata, not point data. Each valid
- * file returns its WGS84 footprint, CRS and survey assignment. Files
- * without a CRS are reported with status `no_crs`.
- *
- */
-export const inspectFiles = <ThrowOnError extends boolean = false>(options: Options<InspectFilesData, ThrowOnError>): RequestResult<InspectFilesResponses, InspectFilesErrors, ThrowOnError> => (options.client ?? client).post<InspectFilesResponses, InspectFilesErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'pce_session',
-            type: 'apiKey'
-        }],
-    url: '/api/inspect',
-    ...options,
-    headers: {
-        'Content-Type': 'application/json',
-        ...options.headers
-    }
-});
-
-/**
- * List a project's tiles
- */
-export const listTiles = <ThrowOnError extends boolean = false>(options: Options<ListTilesData, ThrowOnError>): RequestResult<ListTilesResponses, ListTilesErrors, ThrowOnError> => (options.client ?? client).get<ListTilesResponses, ListTilesErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'pce_session',
-            type: 'apiKey'
-        }],
-    url: '/api/projects/{projectId}/tiles',
-    ...options
-});
-
-/**
- * Upload a LAS/LAZ tile (editor holding the project lock)
- *
- * Streams the file to storage and publishes it only after the header,
- * CRS and size have been validated. Filenames are unique within a project.
- *
- */
-export const uploadTile = <ThrowOnError extends boolean = false>(options: Options<UploadTileData, ThrowOnError>): RequestResult<UploadTileResponses, UploadTileErrors, ThrowOnError> => (options.client ?? client).post<UploadTileResponses, UploadTileErrors, ThrowOnError>({
-    ...formDataBodySerializer,
-    security: [{
-            in: 'cookie',
-            name: 'pce_session',
-            type: 'apiKey'
-        }],
-    url: '/api/projects/{projectId}/tiles',
-    ...options,
-    headers: {
-        'Content-Type': null,
-        ...options.headers
-    }
-});
-
-/**
- * Delete a tile (editor holding the project lock)
- */
-export const deleteTile = <ThrowOnError extends boolean = false>(options: Options<DeleteTileData, ThrowOnError>): RequestResult<DeleteTileResponses, DeleteTileErrors, ThrowOnError> => (options.client ?? client).delete<DeleteTileResponses, DeleteTileErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'pce_session',
-            type: 'apiKey'
-        }],
-    url: '/api/projects/{projectId}/tiles/{tileId}',
-    ...options
-});
-
-/**
- * Get project tile and survey footprints in WGS84
- */
-export const getProjectFootprints = <ThrowOnError extends boolean = false>(options: Options<GetProjectFootprintsData, ThrowOnError>): RequestResult<GetProjectFootprintsResponses, GetProjectFootprintsErrors, ThrowOnError> => (options.client ?? client).get<GetProjectFootprintsResponses, GetProjectFootprintsErrors, ThrowOnError>({
-    security: [{
-            in: 'cookie',
-            name: 'pce_session',
-            type: 'apiKey'
-        }],
-    url: '/api/projects/{projectId}/footprints',
-    ...options
 });
 
 /**
@@ -451,4 +368,120 @@ export const getJob = <ThrowOnError extends boolean = false>(options: Options<Ge
         }],
     url: '/api/job/{id}',
     ...options
+});
+
+/**
+ * List the tiles of a project, oldest first
+ *
+ * Open to viewers.
+ */
+export const listTiles = <ThrowOnError extends boolean = false>(options: Options<ListTilesData, ThrowOnError>): RequestResult<ListTilesResponses, ListTilesErrors, ThrowOnError> => (options.client ?? client).get<ListTilesResponses, ListTilesErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/tiles',
+    ...options
+});
+
+/**
+ * Add a LAS/LAZ tile to a project (editor holding the lock)
+ *
+ * The file is streamed to storage, its header validated (extension
+ * `.las` or `.laz`, `.copc.laz` included; LAS signature and header) and
+ * its XY bounds reprojected from the tile's own CRS to WGS84 for the
+ * footprint. Nothing is kept when the request fails.
+ *
+ * A tile in any CRS is accepted (real survey folders mix GDA94 and
+ * GDA2020 tiles of the same ground). The project CRS is the CRS of the
+ * default layer; a tile whose CRS differs is flagged with
+ * `crsMatchesProject: false`, and later slices leave flagged tiles out
+ * of site builds.
+ *
+ * `overlaps` lists every other tile whose footprint shares more than 1%
+ * of the smaller tile's area (exact polygon intersection, not a bounding
+ * box test), with the share; the other tiles' lists are updated too.
+ * Tiles are grouped into survey layers: the survey key of the file name
+ * (extension and trailing all-digit tile codes dropped), the CRS and the
+ * overlap decide the layer (a tile overlapping a tile of its layer by
+ * more than 20% starts a new layer).
+ *
+ * A file that declares no CRS is refused with 422 `CRS_REQUIRED`. The
+ * same filename and size twice in a project is 409 `CONFLICT` (a lock
+ * problem is 409 `LOCKED`).
+ *
+ */
+export const uploadTile = <ThrowOnError extends boolean = false>(options: Options<UploadTileData, ThrowOnError>): RequestResult<UploadTileResponses, UploadTileErrors, ThrowOnError> => (options.client ?? client).post<UploadTileResponses, UploadTileErrors, ThrowOnError>({
+    ...formDataBodySerializer,
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/tiles',
+    ...options,
+    headers: {
+        'Content-Type': null,
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a tile (editor holding the lock)
+ *
+ * Deletes the file and the record and recomputes the overlaps of the
+ * remaining tiles. Removing the last tile resets the project CRS to null.
+ * Sites built from the tile become `stale`. Refused with 409 `CONFLICT`
+ * while a site of the project is building or exporting.
+ *
+ */
+export const deleteTile = <ThrowOnError extends boolean = false>(options: Options<DeleteTileData, ThrowOnError>): RequestResult<DeleteTileResponses, DeleteTileErrors, ThrowOnError> => (options.client ?? client).delete<DeleteTileResponses, DeleteTileErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/tiles/{tileId}',
+    ...options
+});
+
+/**
+ * Tile, layer and site outlines for the map, as GeoJSON in WGS84
+ *
+ * Open to viewers. One Feature per tile (`properties.kind: tile`) and one
+ * per layer (`kind: layer`; the bounding rectangle of the layer's tiles
+ * in the layer's CRS, reprojected, which is what the map fits to) and one
+ * per site (`kind: site`, the polygon drawn for it). Rings are closed
+ * and use `[lon, lat]`; each tile is reprojected from its own CRS.
+ *
+ */
+export const getFootprints = <ThrowOnError extends boolean = false>(options: Options<GetFootprintsData, ThrowOnError>): RequestResult<GetFootprintsResponses, GetFootprintsErrors, ThrowOnError> => (options.client ?? client).get<GetFootprintsResponses, GetFootprintsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/footprints',
+    ...options
+});
+
+/**
+ * Inspect Files
+ *
+ * Footprints, overlaps and survey layers of local files from their LAS headers
+ * only (the browser sends each file's first bytes); nothing is stored.
+ */
+export const inspectFiles = <ThrowOnError extends boolean = false>(options: Options<InspectFilesData, ThrowOnError>): RequestResult<InspectFilesResponses, InspectFilesErrors, ThrowOnError> => (options.client ?? client).post<InspectFilesResponses, InspectFilesErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/inspect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });

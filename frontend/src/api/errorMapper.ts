@@ -52,6 +52,11 @@ const BY_CODE: Record<ErrorCode, MappedError> = {
     message: 'The file could not be read as a point cloud.',
     retryable: false,
   },
+  CRS_REQUIRED: {
+    kind: 'processing',
+    message: 'The file has no coordinate system, so it cannot be placed on the map.',
+    retryable: false,
+  },
   CONFLICT: {
     kind: 'processing',
     message: 'This point cloud is already being processed or has been processed.',

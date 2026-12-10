@@ -79,11 +79,6 @@ export type Project = {
     status: ProjectStatus;
     tileCount: number;
     siteCount: number;
-    /**
-     * ID of the default survey layer, or null when the project has no tiles
-     */
-    defaultLayerId: string | null;
-    layers: Array<ProjectLayer>;
     updatedAt: string;
     /**
      * Username of the creator
@@ -93,91 +88,19 @@ export type Project = {
      * The live lease, or null when nobody holds the lock
      */
     lock: Lock | null;
-};
-
-export type ProjectLayer = {
-    id: string;
-    label: string;
-    crs: string;
-    tileCount: number;
-    pointCount: number;
-    areaKm2: number;
-    isDefault: boolean;
-};
-
-export type InspectRequest = {
-    files: Array<{
-        name: string;
-        size: number;
-        /**
-         * Base64-encoded LAS header and variable-length records
-         */
-        head: string;
-    }>;
-};
-
-export type InspectResponse = {
-    files: Array<InspectedFile>;
-    layers: Array<InspectedLayer>;
-};
-
-export type InspectedFile = {
-    index: number;
-    name: string;
-    sizeBytes: number;
-    status: 'ok' | 'invalid' | 'no_crs' | 'unsupported' | 'incomplete';
-    error: string | null;
-    pointCount: number | null;
-    crs: string | null;
-    footprint: Array<[
-        number,
-        number
-    ]> | null;
-    layerId: string | null;
-    layerLabel: string | null;
-    overlaps: Array<{
-        index: number;
-        fraction: number;
-    }>;
-};
-
-export type InspectedLayer = {
-    id: string;
-    label: string;
-    crs: string;
-    fileIndexes: Array<number>;
-    pointCount: number;
-    areaKm2: number;
-    isDefault: boolean;
-};
-
-export type Tile = {
-    id: string;
-    filename: string;
-    pointCount: number;
-    sizeBytes: number;
-    crs?: string | null;
-    year?: number | null;
-    crsMatchesProject?: boolean;
-    layerId?: string | null;
-    layerLabel?: string | null;
-};
-
-export type FootprintCollection = {
-    type: 'FeatureCollection';
-    features: Array<{
-        type: 'Feature';
-        geometry: {
-            type: 'Polygon';
-            coordinates: Array<Array<[
-                number,
-                number
-            ]>>;
-        };
-        properties: {
-            [key: string]: unknown;
-        };
-    }>;
+    /**
+     * Survey layers derived from the tiles, in upload order. A layer is a
+     * set of tiles that tile the ground without significant overlap (one
+     * survey). Site building takes tiles of one layer at a time.
+     *
+     */
+    layers: Array<Layer>;
+    /**
+     * The layer with the largest total footprint area (ties: most
+     * points); null without tiles.
+     *
+     */
+    defaultLayerId: string | null;
 };
 
 export type ProjectCreate = {
@@ -274,7 +197,7 @@ export type JobError = {
     message: string;
 };
 
-export type ErrorCode = 'BAD_REQUEST' | 'VALIDATION_ERROR' | 'FILE_TOO_LARGE' | 'UNSUPPORTED_FILE_TYPE' | 'INVALID_POINT_CLOUD' | 'NOT_FOUND' | 'GONE' | 'METHOD_NOT_ALLOWED' | 'CONFLICT' | 'EMPTY_RESULT' | 'UNAUTHENTICATED' | 'INVALID_CREDENTIALS' | 'TOO_MANY_ATTEMPTS' | 'FORBIDDEN' | 'LOCKED' | 'NOT_LOCK_HOLDER' | 'OBJECT_STORE_UNAVAILABLE' | 'CRS_REQUIRED' | 'DUPLICATE_TILE' | 'INTERNAL_ERROR';
+export type ErrorCode = 'BAD_REQUEST' | 'VALIDATION_ERROR' | 'FILE_TOO_LARGE' | 'UNSUPPORTED_FILE_TYPE' | 'INVALID_POINT_CLOUD' | 'CRS_REQUIRED' | 'NOT_FOUND' | 'GONE' | 'METHOD_NOT_ALLOWED' | 'CONFLICT' | 'EMPTY_RESULT' | 'UNAUTHENTICATED' | 'INVALID_CREDENTIALS' | 'TOO_MANY_ATTEMPTS' | 'FORBIDDEN' | 'LOCKED' | 'NOT_LOCK_HOLDER' | 'OBJECT_STORE_UNAVAILABLE' | 'INTERNAL_ERROR';
 
 export type ErrorResponse = {
     error: {
@@ -285,6 +208,279 @@ export type ErrorResponse = {
             [key: string]: unknown;
         };
     };
+};
+
+export type Layer = {
+    /**
+     * Opaque ID such as layer_5b1e6f0a; derived, so it can change when tiles are deleted
+     */
+    id: string;
+    /**
+     * The survey key from the file names, with "#2" for the second layer of the same key
+     */
+    label: string;
+    tileCount: number;
+    pointCount: number;
+    /**
+     * The CRS shared by the layer's tiles
+     */
+    crs: string;
+    /**
+     * Total geodesic area of the layer's tile footprints
+     */
+    areaKm2: number;
+    /**
+     * [west, south, east, north] in degrees (WGS84) of the layer's bounding rectangle
+     */
+    bounds_wgs84: [
+        number,
+        number,
+        number,
+        number
+    ];
+};
+
+export type Tile = {
+    /**
+     * Opaque ID such as tile_5b1e6f0a
+     */
+    id: string;
+    /**
+     * Original filename
+     */
+    filename: string;
+    sizeBytes: number;
+    pointCount: number;
+    /**
+     * The tile's own CRS, for example EPSG:28356
+     */
+    crs: string;
+    bounds: Bounds;
+    /**
+     * False when the tile's CRS differs from the project CRS (the CRS of
+     * the default layer); such tiles are flagged so site builds can
+     * leave them out.
+     *
+     */
+    crsMatchesProject: boolean;
+    /**
+     * Other tiles whose footprint overlaps this one by more than 1%
+     */
+    overlaps: Array<TileOverlap>;
+    layerId: string;
+    layerLabel: string;
+    createdAt: string;
+};
+
+export type TileOverlap = {
+    /**
+     * The other tile
+     */
+    id: string;
+    /**
+     * Shared area as a share of the smaller of the two tiles. A 1 km
+     * tile inside a 2 km tile gives 1.0. Tiles that only touch along an
+     * edge are not listed.
+     *
+     */
+    fraction: number;
+};
+
+export type PolygonGeometry = {
+    type: 'Polygon';
+    /**
+     * One closed ring of [lon, lat] (WGS84)
+     */
+    coordinates: Array<Array<Array<number>>>;
+};
+
+export type TileFootprintProperties = {
+    kind: 'tile';
+    id: string;
+    /**
+     * Original filename
+     */
+    name: string;
+    pointCount: number;
+    sizeBytes: number;
+    crs: string;
+    crsMatchesProject: boolean;
+    layerId: string;
+    layerLabel: string;
+    inDefaultLayer: boolean;
+    overlaps: Array<TileOverlap>;
+};
+
+export type LayerFootprintProperties = {
+    kind: 'layer';
+    id: string;
+    /**
+     * The layer label
+     */
+    name: string;
+    tileCount: number;
+    pointCount: number;
+    crs: string;
+    areaKm2: number;
+    isDefault: boolean;
+};
+
+export type FootprintFeature = {
+    type: 'Feature';
+    geometry: PolygonGeometry;
+    properties: ({
+        kind: 'tile';
+    } & TileFootprintProperties) | ({
+        kind: 'layer';
+    } & LayerFootprintProperties);
+};
+
+export type FootprintCollection = {
+    type: 'FeatureCollection';
+    features: Array<FootprintFeature>;
+};
+
+/**
+ * InspectRequest
+ */
+export type InspectRequest = {
+    /**
+     * Files
+     */
+    files: Array<InspectFile>;
+};
+
+/**
+ * InspectFile
+ */
+export type InspectFile = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Size
+     */
+    size?: number | null;
+    /**
+     * Head
+     *
+     * Base64 of the file's first bytes up to its point data
+     */
+    head: string;
+};
+
+/**
+ * InspectResponse
+ */
+export type InspectResponse = {
+    /**
+     * Files
+     */
+    files: Array<InspectedFileResponse>;
+    /**
+     * Layers
+     */
+    layers: Array<InspectedLayerResponse>;
+};
+
+/**
+ * InspectedFileResponse
+ */
+export type InspectedFileResponse = {
+    /**
+     * Index
+     */
+    index: number;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Sizebytes
+     */
+    sizeBytes: number | null;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Error
+     */
+    error: string | null;
+    /**
+     * Pointcount
+     */
+    pointCount: number | null;
+    /**
+     * Crs
+     */
+    crs: string | null;
+    bounds: Bounds | null;
+    /**
+     * Footprint
+     */
+    footprint: Array<Array<number>> | null;
+    /**
+     * Layerid
+     */
+    layerId: string | null;
+    /**
+     * Layerlabel
+     */
+    layerLabel: string | null;
+    /**
+     * Overlaps
+     */
+    overlaps: Array<InspectOverlap>;
+};
+
+/**
+ * InspectOverlap
+ */
+export type InspectOverlap = {
+    /**
+     * Index
+     */
+    index: number;
+    /**
+     * Fraction
+     */
+    fraction: number;
+};
+
+/**
+ * InspectedLayerResponse
+ */
+export type InspectedLayerResponse = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Crs
+     */
+    crs: string;
+    /**
+     * Fileindexes
+     */
+    fileIndexes: Array<number>;
+    /**
+     * Pointcount
+     */
+    pointCount: number;
+    /**
+     * Areakm2
+     */
+    areaKm2: number;
+    /**
+     * Isdefault
+     */
+    isDefault: boolean;
 };
 
 /**
@@ -515,231 +711,6 @@ export type CreateProjectResponses = {
 };
 
 export type CreateProjectResponse = CreateProjectResponses[keyof CreateProjectResponses];
-
-export type InspectFilesData = {
-    body: InspectRequest;
-    path?: never;
-    query?: never;
-    url: '/api/inspect';
-};
-
-export type InspectFilesErrors = {
-    /**
-     * No valid session cookie
-     */
-    401: ErrorResponse;
-    /**
-     * The request or the point cloud data is invalid
-     */
-    422: ErrorResponse;
-    /**
-     * Unexpected server error; internal details are never exposed
-     */
-    500: ErrorResponse;
-};
-
-export type InspectFilesError = InspectFilesErrors[keyof InspectFilesErrors];
-
-export type InspectFilesResponses = {
-    /**
-     * Per-file inspection results and survey layers
-     */
-    200: InspectResponse;
-};
-
-export type InspectFilesResponse = InspectFilesResponses[keyof InspectFilesResponses];
-
-export type ListTilesData = {
-    body?: never;
-    path: {
-        /**
-         * Opaque project ID
-         */
-        projectId: string;
-    };
-    query?: never;
-    url: '/api/projects/{projectId}/tiles';
-};
-
-export type ListTilesErrors = {
-    /**
-     * No valid session cookie
-     */
-    401: ErrorResponse;
-    /**
-     * The resource does not exist
-     */
-    404: ErrorResponse;
-    /**
-     * Unexpected server error; internal details are never exposed
-     */
-    500: ErrorResponse;
-};
-
-export type ListTilesError = ListTilesErrors[keyof ListTilesErrors];
-
-export type ListTilesResponses = {
-    /**
-     * Tiles ordered by upload time
-     */
-    200: Array<Tile>;
-};
-
-export type ListTilesResponse = ListTilesResponses[keyof ListTilesResponses];
-
-export type UploadTileData = {
-    body: {
-        /**
-         * LAS/LAZ file with a declared coordinate reference system
-         */
-        file: Blob | File;
-    };
-    path: {
-        /**
-         * Opaque project ID
-         */
-        projectId: string;
-    };
-    query?: never;
-    url: '/api/projects/{projectId}/tiles';
-};
-
-export type UploadTileErrors = {
-    /**
-     * No valid session cookie
-     */
-    401: ErrorResponse;
-    /**
-     * The route changes data and the user is a viewer
-     */
-    403: ErrorResponse;
-    /**
-     * The resource does not exist
-     */
-    404: ErrorResponse;
-    /**
-     * Filename is already present or the project is locked
-     */
-    409: ErrorResponse;
-    /**
-     * The file exceeds the upload limit
-     */
-    413: ErrorResponse;
-    /**
-     * The file extension is not .las or .laz
-     */
-    415: ErrorResponse;
-    /**
-     * Invalid LAS/LAZ or CRS is required
-     */
-    422: ErrorResponse;
-    /**
-     * Unexpected server error; internal details are never exposed
-     */
-    500: ErrorResponse;
-};
-
-export type UploadTileError = UploadTileErrors[keyof UploadTileErrors];
-
-export type UploadTileResponses = {
-    /**
-     * Tile stored
-     */
-    201: Tile;
-};
-
-export type UploadTileResponse = UploadTileResponses[keyof UploadTileResponses];
-
-export type DeleteTileData = {
-    body?: never;
-    path: {
-        /**
-         * Opaque project ID
-         */
-        projectId: string;
-        /**
-         * Opaque tile ID
-         */
-        tileId: string;
-    };
-    query?: never;
-    url: '/api/projects/{projectId}/tiles/{tileId}';
-};
-
-export type DeleteTileErrors = {
-    /**
-     * No valid session cookie
-     */
-    401: ErrorResponse;
-    /**
-     * The route changes data and the user is a viewer
-     */
-    403: ErrorResponse;
-    /**
-     * The resource does not exist
-     */
-    404: ErrorResponse;
-    /**
-     * Another editor holds the project lock, or nobody does and a write needs
-     * it. `details.heldBy` is the holder's username, or null when nobody holds
-     * it; `details.expiresAt` is set when someone does.
-     *
-     */
-    409: ErrorResponse;
-    /**
-     * Unexpected server error; internal details are never exposed
-     */
-    500: ErrorResponse;
-};
-
-export type DeleteTileError = DeleteTileErrors[keyof DeleteTileErrors];
-
-export type DeleteTileResponses = {
-    /**
-     * Tile and stored file deleted
-     */
-    204: void;
-};
-
-export type DeleteTileResponse = DeleteTileResponses[keyof DeleteTileResponses];
-
-export type GetProjectFootprintsData = {
-    body?: never;
-    path: {
-        /**
-         * Opaque project ID
-         */
-        projectId: string;
-    };
-    query?: never;
-    url: '/api/projects/{projectId}/footprints';
-};
-
-export type GetProjectFootprintsErrors = {
-    /**
-     * No valid session cookie
-     */
-    401: ErrorResponse;
-    /**
-     * The resource does not exist
-     */
-    404: ErrorResponse;
-    /**
-     * Unexpected server error; internal details are never exposed
-     */
-    500: ErrorResponse;
-};
-
-export type GetProjectFootprintsError = GetProjectFootprintsErrors[keyof GetProjectFootprintsErrors];
-
-export type GetProjectFootprintsResponses = {
-    /**
-     * Tile and survey polygons for the project
-     */
-    200: FootprintCollection;
-};
-
-export type GetProjectFootprintsResponse = GetProjectFootprintsResponses[keyof GetProjectFootprintsResponses];
 
 export type DeleteProjectData = {
     body?: never;
@@ -1380,3 +1351,230 @@ export type GetJobResponses = {
 };
 
 export type GetJobResponse = GetJobResponses[keyof GetJobResponses];
+
+export type ListTilesData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/tiles';
+};
+
+export type ListTilesErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ListTilesError = ListTilesErrors[keyof ListTilesErrors];
+
+export type ListTilesResponses = {
+    /**
+     * The tiles; empty when there are none
+     */
+    200: Array<Tile>;
+};
+
+export type ListTilesResponse = ListTilesResponses[keyof ListTilesResponses];
+
+export type UploadTileData = {
+    body: {
+        /**
+         * LAS/LAZ tile
+         */
+        file: Blob | File;
+    };
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/tiles';
+};
+
+export type UploadTileErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * `LOCKED`: the caller does not hold the project lock (see `Locked`), or
+     * `CONFLICT`: a tile with the same filename and size is already in the
+     * project.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * The file exceeds the upload limit
+     */
+    413: ErrorResponse;
+    /**
+     * The file extension is not .las or .laz
+     */
+    415: ErrorResponse;
+    /**
+     * `INVALID_POINT_CLOUD` (not a readable LAS/LAZ, or a CRS that cannot be
+     * converted to WGS84), `CRS_REQUIRED` (the file declares no EPSG code) or
+     * `VALIDATION_ERROR`.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type UploadTileError = UploadTileErrors[keyof UploadTileErrors];
+
+export type UploadTileResponses = {
+    /**
+     * Tile stored
+     */
+    201: Tile;
+};
+
+export type UploadTileResponse = UploadTileResponses[keyof UploadTileResponses];
+
+export type DeleteTileData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+        /**
+         * Opaque tile ID
+         */
+        tileId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/tiles/{tileId}';
+};
+
+export type DeleteTileErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type DeleteTileError = DeleteTileErrors[keyof DeleteTileErrors];
+
+export type DeleteTileResponses = {
+    /**
+     * Tile removed
+     */
+    204: void;
+};
+
+export type DeleteTileResponse = DeleteTileResponses[keyof DeleteTileResponses];
+
+export type GetFootprintsData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/footprints';
+};
+
+export type GetFootprintsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type GetFootprintsError = GetFootprintsErrors[keyof GetFootprintsErrors];
+
+export type GetFootprintsResponses = {
+    /**
+     * A GeoJSON FeatureCollection
+     */
+    200: FootprintCollection;
+};
+
+export type GetFootprintsResponse = GetFootprintsResponses[keyof GetFootprintsResponses];
+
+export type InspectFilesData = {
+    body: InspectRequest;
+    path?: never;
+    query?: never;
+    url: '/api/inspect';
+};
+
+export type InspectFilesErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type InspectFilesError = InspectFilesErrors[keyof InspectFilesErrors];
+
+export type InspectFilesResponses = {
+    /**
+     * Successful Response
+     */
+    200: InspectResponse;
+};
+
+export type InspectFilesResponse = InspectFilesResponses[keyof InspectFilesResponses];
