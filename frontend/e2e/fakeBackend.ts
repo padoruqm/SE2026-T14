@@ -73,7 +73,9 @@ export async function fakeBackend(
       const reply = (body: unknown, status = 200) => route.fulfill({ status, json: body })
       const error = (status: number, code: string) =>
         reply({ error: { code, message: code } }, status)
-      if (method !== 'GET') backend.writes.push(`${method} ${pathname}`)
+      if (method !== 'GET' && pathname !== '/api/presence') {
+        backend.writes.push(`${method} ${pathname}`)
+      }
 
       if (pathname === '/api/auth/login') {
         const { username, password } = request.postDataJSON() as Record<string, string>
@@ -91,6 +93,22 @@ export async function fakeBackend(
       if (!current) return error(401, 'UNAUTHENTICATED')
       const editor = current.role !== 'viewer'
       if (pathname === '/api/auth/me') return reply({ user: current })
+      if (pathname === '/api/presence') {
+        return method === 'GET'
+          ? reply([
+              {
+                username: current.username,
+                role: current.role,
+                online: true,
+                lastSeenAt: '2026-12-02T10:00:00Z',
+                place: null,
+                editing: locks.has(PROJECT_ID)
+                  ? { projectId: PROJECT_ID, since: '2026-12-02T10:00:00Z' }
+                  : null,
+              },
+            ])
+          : route.fulfill({ status: 204 })
+      }
 
       if (pathname === '/api/limits') return reply({ maxUploadBytes: 536_870_912 })
       if (pathname === '/api/inspect' && method === 'POST') {
