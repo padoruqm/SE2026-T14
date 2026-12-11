@@ -21,6 +21,13 @@ export type IconName =
   | 'folder'
   | 'grid'
   | 'trash'
+  | 'map'
+  | 'cube'
+  | 'rect'
+  | 'focus'
+  | 'bbox'
+  | 'fps'
+  | 'help'
 
 defineProps<{ name: IconName; size?: number }>()
 
@@ -47,6 +54,13 @@ const PATHS: Record<IconName, string> = {
   folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z',
   grid: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
+  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14',
+  cube: 'M12 3 4 7.5v9L12 21l8-4.5v-9L12 3ZM4 7.5l8 4.5 8-4.5M12 12v9',
+  rect: 'M5 3a2 2 0 0 0-2 2M9 3h1M14 3h1M19 3a2 2 0 0 1 2 2M21 9v1M21 14v1M21 19a2 2 0 0 1-2 2M14 21h1M9 21h1M5 21a2 2 0 0 1-2-2M3 14v1M3 9v1',
+  focus: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM22 12h-4M6 12H2M12 6V2M12 22v-4',
+  bbox: 'M4 4h16v16H4zM9 9h6v6H9z',
+  fps: 'm12 14 4-4M3.34 19a10 10 0 1 1 17.32 0',
+  help: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
 }
 </script>
 
