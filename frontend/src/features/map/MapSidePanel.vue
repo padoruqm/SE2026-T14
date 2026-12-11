@@ -1,5 +1,5 @@
 <script lang="ts">
-export type MapPanelTab = 'projects' | 'tiles' | 'inspect'
+export type MapPanelTab = 'projects' | 'tiles' | 'sites' | 'inspect'
 </script>
 
 <script setup lang="ts">
@@ -8,6 +8,7 @@ import { computed, reactive } from 'vue'
 import { formatArea, formatBytes, formatPointCount } from './format'
 import { describeCrs, type LayerGroup } from './layers'
 import MapIcon from './MapIcon.vue'
+import type { SiteProperties, SiteStatus } from './types'
 
 const tab = defineModel<MapPanelTab>('tab', { default: 'tiles' })
 
@@ -15,6 +16,7 @@ const props = defineProps<{
   groups: LayerGroup[]
   activeId: string | null
   notice: string | null
+  sites: SiteProperties[]
   readonly: boolean
   highlightId: string | null
   loaded: boolean
@@ -25,7 +27,7 @@ const props = defineProps<{
   /** No project is open: the project tabs ask for one. */
   noProject?: boolean
   wide?: boolean
-  /** Tile actions: off (viewers), shown but disabled (editor not editing), on. */
+  /** Make site on each tile: off (viewers), shown but disabled (editor not editing), on. */
   tileSite?: 'off' | 'disabled' | 'on'
   /** Inside another panel: no width, border or footer of its own. */
   embedded?: boolean
@@ -34,6 +36,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   focus: [id: string]
   'select-layer': [layerId: string]
+  open: [siteId: string]
+  rename: [siteId: string]
+  remove: [siteId: string]
+  'tile-site': [tileId: string]
+  'copy-site': [siteId: string]
   'remove-tile': [tileId: string]
   hover: [id: string | null]
 }>()
@@ -41,19 +48,39 @@ const emit = defineEmits<{
 const LABELS: Record<MapPanelTab, string> = {
   projects: 'Projects',
   tiles: 'Tiles',
+  sites: 'Sites',
   inspect: 'Inspect',
 }
 const TABS = computed(() =>
-  (props.tabs ?? (['tiles'] as MapPanelTab[])).map((id) => ({
+  (props.tabs ?? (['tiles', 'sites'] as MapPanelTab[])).map((id) => ({
     id,
     label: LABELS[id],
   })),
 )
 
+const STATUS_LABELS: Record<SiteStatus, string> = {
+  empty: 'Not built',
+  building: 'Building',
+  ready: 'Ready',
+  stale: 'Needs rebuild',
+  failed: 'Failed',
+}
+
+const layerLabels = computed(() => new Map(props.groups.map((group) => [group.id, group.label])))
+const layerLabel = (id: string | null) => (id ? (layerLabels.value.get(id) ?? id) : 'unknown')
+/** Sites of another survey than the active one are listed after the others, muted. */
+const isOtherLayer = (site: SiteProperties) =>
+  props.activeId !== null && site.layerId !== null && site.layerId !== props.activeId
+const orderedSites = computed(() => [
+  ...props.sites.filter((site) => !isOtherLayer(site)),
+  ...props.sites.filter(isOtherLayer),
+])
+
 const tileCount = computed(() => props.groups.reduce((sum, group) => sum + group.tiles.length, 0))
 const counts = computed<Partial<Record<MapPanelTab, number>>>(() => ({
   ...props.extraCounts,
   tiles: tileCount.value,
+  sites: props.sites.length,
 }))
 const active = computed(() => props.groups.find((group) => group.id === props.activeId) ?? null)
 
@@ -193,6 +220,20 @@ const toggle = (group: LayerGroup) => toggled.set(group.id, !isOpen(group))
               <button
                 v-if="(tileSite ?? (readonly ? 'off' : 'on')) !== 'off'"
                 type="button"
+                class="tile-site"
+                :disabled="tileSite === 'disabled'"
+                :title="
+                  tileSite === 'disabled'
+                    ? 'Press Edit first to make a site of this tile'
+                    : 'Make a site of exactly this tile'
+                "
+                @click="emit('tile-site', tile.id)"
+              >
+                Make site
+              </button>
+              <button
+                v-if="(tileSite ?? (readonly ? 'off' : 'on')) !== 'off'"
+                type="button"
                 class="ghost small icon-only tile-remove"
                 :disabled="tileSite === 'disabled'"
                 :aria-label="`Delete ${tile.name}`"
@@ -203,6 +244,90 @@ const toggle = (group: LayerGroup) => toggled.set(group.id, !isOpen(group))
               </button>
             </li>
           </ul>
+        </li>
+      </ul>
+    </div>
+
+    <div
+      id="map-tabpanel-sites"
+      role="tabpanel"
+      class="tab-panel"
+      aria-labelledby="map-tab-sites"
+      :hidden="tab !== 'sites'"
+    >
+      <p v-if="noProject" class="empty muted">Open a project to see and draw its sites.</p>
+      <p v-else-if="!sites.length && loaded" class="empty muted">
+        No sites yet.<template v-if="!readonly">
+          Use Draw site, then click two opposite corners on the map.</template
+        >
+      </p>
+      <ul v-if="sites.length" class="items" aria-label="Sites">
+        <li
+          v-for="site in orderedSites"
+          :key="site.id"
+          class="item site"
+          :class="{ highlighted: highlightId === site.id, muted: isOtherLayer(site) }"
+          :data-testid="`site-${site.id}`"
+          @mouseenter="emit('hover', site.id)"
+          @mouseleave="emit('hover', null)"
+        >
+          <button type="button" class="row" :title="site.name" @click="emit('focus', site.id)">
+            <span class="name">{{ site.name }}</span>
+            <span class="meta">
+              <span class="status" :class="site.status">{{ STATUS_LABELS[site.status] }}</span>
+              <span v-if="site.pointCount !== null" class="muted"
+                >{{ formatPointCount(site.pointCount) }} points</span
+              >
+            </span>
+            <span v-if="isOtherLayer(site)" class="site-layer muted">
+              Survey {{ layerLabel(site.layerId) }} (not the active one)
+            </span>
+          </button>
+          <div class="actions">
+            <button
+              type="button"
+              class="primary small open-3d"
+              :aria-label="`Open ${site.name} in 3D`"
+              :title="`Open ${site.name} in the 3D editor`"
+              @click="emit('open', site.id)"
+            >
+              <MapIcon name="cube" :size="14" /> Open in 3D
+            </button>
+            <button
+              v-if="isOtherLayer(site) && tileSite && tileSite !== 'off'"
+              type="button"
+              class="ghost small"
+              :disabled="tileSite === 'disabled'"
+              :title="
+                tileSite === 'disabled'
+                  ? 'Press Edit first'
+                  : 'A new site with the same box, built from the active survey'
+              "
+              @click="emit('copy-site', site.id)"
+            >
+              <MapIcon name="files" :size="14" /> Copy to active survey
+            </button>
+            <template v-if="!readonly">
+              <button
+                type="button"
+                class="ghost small icon-only"
+                :aria-label="`Rename ${site.name}`"
+                :title="`Rename ${site.name}`"
+                @click="emit('rename', site.id)"
+              >
+                <MapIcon name="pencil" :size="14" />
+              </button>
+              <button
+                type="button"
+                class="ghost small icon-only"
+                :aria-label="`Delete ${site.name}`"
+                :title="`Delete ${site.name}`"
+                @click="emit('remove', site.id)"
+              >
+                <MapIcon name="trash" :size="14" />
+              </button>
+            </template>
+          </div>
         </li>
       </ul>
     </div>
@@ -227,6 +352,15 @@ const toggle = (group: LayerGroup) => toggled.set(group.id, !isOpen(group))
 </template>
 
 <style scoped>
+.tile-site {
+  flex: none;
+  align-self: center;
+  margin-right: var(--space-2);
+  min-height: 1.75rem;
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+}
+
 .side-panel.embedded {
   width: auto;
   flex: 1;
@@ -498,9 +632,83 @@ const toggle = (group: LayerGroup) => toggled.set(group.id, !isOpen(group))
   overflow-wrap: anywhere;
 }
 
+.site .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site .name {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
 .meta {
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
+}
+
+.site .meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 2px;
+}
+
+.site.muted .name,
+.site.muted .status {
+  opacity: 0.6;
+}
+
+.site-layer {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.status {
+  padding: 0 var(--space-2);
+  border: 1px dashed currentcolor;
+  border-radius: 999px;
+  color: var(--status-empty);
+}
+
+.status.building {
+  border-style: solid;
+  color: var(--status-building);
+}
+
+.status.ready {
+  border-style: solid;
+  background: rgb(47 129 247 / 20%);
+  color: var(--status-ready);
+}
+
+.status.stale {
+  border-style: solid;
+  color: var(--status-stale);
+}
+
+.status.failed {
+  border-style: solid;
+  background: rgb(240 68 56 / 16%);
+  color: var(--status-failed);
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 55%;
+  padding-right: var(--space-2);
+}
+
+.open-3d {
+  font-weight: 600;
 }
 
 .small {

@@ -21,6 +21,13 @@
   --color-warning: #e3b341;
   --color-overlay: rgb(13 16 21 / 86%);
 
+  /* Site status, shared by the chips and the map labels (the map outlines use the same hues). */
+  --status-empty: #9ec5ff;
+  --status-building: #c9a7ff;
+  --status-ready: #5aa9ff;
+  --status-stale: #ff9a52;
+  --status-failed: #ff6b6b;
+
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -195,6 +202,38 @@ button.ghost {
 
 button.ghost:hover:not(:disabled) {
   background: var(--color-surface-hover);
+}
+
+/* A link that looks like a default button (navigation that sits in a toolbar). */
+a.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+a.button-link:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+a.button-link.primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+a.button-link.primary:hover {
+  background: var(--color-accent-hover);
 }
 
 :where(input:not([type='range'], [type='file'], [type='checkbox']), select) {

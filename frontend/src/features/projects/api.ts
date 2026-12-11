@@ -7,6 +7,16 @@ export interface ProjectLock {
   expiresAt: string
 }
 
+/** One survey layer of a project (SPEC section 4, "Tile layers"). */
+export interface ProjectLayer {
+  id: string
+  label: string
+  tileCount: number
+  crs: string | null
+  pointCount?: number
+  areaKm2?: number
+}
+
 export interface Project {
   id: string
   name: string
@@ -17,6 +27,8 @@ export interface Project {
   updatedAt: string
   createdBy: string
   lock: ProjectLock | null
+  /** Survey layers; older answers may omit them. */
+  layers?: ProjectLayer[]
 }
 
 const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`
