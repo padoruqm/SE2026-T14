@@ -5,14 +5,16 @@ import type { Page, Route } from '@playwright/test'
 
 // The API is answered in the browser, so the tests cover what the app does with real shapes
 // without a backend, PDAL or a GPU.
-const fixture = (name: string) =>
-  JSON.parse(
-    readFileSync(fileURLToPath(new URL(`./fixtures/api/${name}.json`, import.meta.url)), 'utf8'),
-  )
+const path = (file: string) => fileURLToPath(new URL(`./fixtures/${file}`, import.meta.url))
+const fixture = (name: string) => JSON.parse(readFileSync(path(`api/${name}.json`), 'utf8'))
 
 const PROJECT = fixture('project')
 const FOOTPRINTS = fixture('footprints')
 const INSPECTION = fixture('inspect')
+const SITES = fixture('sites') as FakeSite[]
+const POINTCLOUD = fixture('pointcloud')
+// A tiny 1,600-point octree stands in for the site's build.
+const OCTREE_DIR = 'potree'
 const NEW_PROJECT_ID = 'prj_new'
 // A 1x1 grey PNG, so the base maps need no internet.
 const TILE_PNG = Buffer.from(
@@ -24,6 +26,20 @@ export const PROJECT_ID: string = PROJECT.id
 export const PROJECT_NAME: string = PROJECT.name
 export const TILE_COUNT: number = PROJECT.tileCount
 export const FIRST_TILE: string = FOOTPRINTS.features[0].properties.id
+export const READY_SITE = 'site_flat'
+export const EMPTY_SITE = 'site_muriwai'
+
+interface FakeSite {
+  id: string
+  name: string
+  layerId: string
+  status: string
+  datasetId: string | null
+  viewerUrl: string | null
+  pointCount: number | null
+  polygon: [number, number][]
+  [key: string]: unknown
+}
 
 export type Role = 'editor' | 'viewer'
 
@@ -32,6 +48,8 @@ export interface FakeBackend {
   writes: string[]
   /** API calls the fake does not know; a test fails on them. */
   unknown: string[]
+  /** Octree files Potree asked for. */
+  octreeFiles: string[]
   signOut(): void
 }
 
@@ -44,23 +62,50 @@ export async function fakeBackend(
   let user = options.user === undefined ? 'erin' : options.user
   const locks = new Map<string, { heldBy: string; expiresAt: string }>()
   const created: { id: string; name: string }[] = []
-  const backend: FakeBackend = { writes: [], unknown: [], signOut: () => (user = null) }
+  const sites: FakeSite[] = SITES.map((site) => ({ ...site }))
+  let nextSite = 1
+  const backend: FakeBackend = {
+    writes: [],
+    unknown: [],
+    octreeFiles: [],
+    signOut: () => (user = null),
+  }
 
   await page.route(/^https:\/\/(tile\.openstreetmap\.org|server\.arcgisonline\.com)\//, (route) =>
     route.fulfill({ status: 200, body: TILE_PNG, contentType: 'image/png' }),
   )
 
   const projects = () => [
-    { ...PROJECT, lock: locks.get(PROJECT_ID) ?? null },
+    { ...PROJECT, siteCount: sites.length, lock: locks.get(PROJECT_ID) ?? null },
     ...created.map(({ id, name }) => ({
       ...PROJECT,
       id,
       name,
       crs: null,
       tileCount: 0,
+      siteCount: 0,
       lock: locks.get(id) ?? null,
     })),
   ]
+
+  const footprints = () => ({
+    ...FOOTPRINTS,
+    features: [
+      ...FOOTPRINTS.features,
+      ...sites.map((site) => ({
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [site.polygon] },
+        properties: {
+          kind: 'site',
+          id: site.id,
+          name: site.name,
+          status: site.status,
+          layerId: site.layerId,
+          pointCount: site.pointCount,
+        },
+      })),
+    ],
+  })
 
   const me = () => (user ? { id: `usr_${user}`, username: user, role: USERS[user] } : null)
 
@@ -69,6 +114,7 @@ export async function fakeBackend(
     async (route: Route) => {
       const request = route.request()
       const { pathname } = new URL(request.url())
+      const empty = () => route.fulfill({ status: 204 })
       const method = request.method()
       const reply = (body: unknown, status = 200) => route.fulfill({ status, json: body })
       const error = (status: number, code: string) =>
@@ -85,7 +131,7 @@ export async function fakeBackend(
       }
       if (pathname === '/api/auth/logout') {
         user = null
-        return route.fulfill({ status: 204 })
+        return empty()
       }
       const current = me()
       if (!current) return error(401, 'UNAUTHENTICATED')
@@ -118,8 +164,33 @@ export async function fakeBackend(
         if (pathname === base) return reply(known)
         if (pathname === `${base}/footprints`) {
           return reply(
-            known.id === PROJECT_ID ? FOOTPRINTS : { type: 'FeatureCollection', features: [] },
+            known.id === PROJECT_ID ? footprints() : { type: 'FeatureCollection', features: [] },
           )
+        }
+        if (pathname === `${base}/sites` && known.id === PROJECT_ID) {
+          if (method === 'POST') {
+            if (!editor) return error(403, 'FORBIDDEN')
+            const { name, polygon, layerId } = request.postDataJSON() as {
+              name: string
+              polygon: [number, number][]
+              layerId?: string
+            }
+            const site = {
+              ...SITES[1]!,
+              id: `site_new_${nextSite++}`,
+              name,
+              layerId: layerId ?? SITES[1]!.layerId,
+              polygon: [...polygon, polygon[0]!],
+              status: 'empty',
+              datasetId: null,
+              viewerUrl: null,
+              pointCount: null,
+              bounds: null,
+            }
+            sites.push(site)
+            return reply(site, 201)
+          }
+          return reply(sites)
         }
         if (pathname === `${base}/tiles` && method === 'POST') {
           if (!editor) return error(403, 'FORBIDDEN')
@@ -129,12 +200,74 @@ export async function fakeBackend(
           if (!editor) return error(403, 'FORBIDDEN')
           if (method === 'DELETE') {
             locks.delete(known.id)
-            return route.fulfill({ status: 204 })
+            return empty()
           }
           const lock = { heldBy: current.username, expiresAt: '2026-12-02T10:10:00Z' }
           locks.set(known.id, lock)
           return reply(lock)
         }
+      }
+
+      if (/^\/api\/sites\/[^/]+\/estimate$/.test(pathname)) {
+        return reply({
+          points: 6_000_000,
+          tiles: 4,
+          areaM2: 280_000,
+          level: 'ok',
+          warnPoints: 50_000_000,
+          maxPoints: 150_000_000,
+        })
+      }
+      const build = /^\/api\/sites\/([^/]+)\/build$/.exec(pathname)
+      if (build && method === 'POST') {
+        if (!editor) return error(403, 'FORBIDDEN')
+        const site = sites.find((item) => item.id === build[1])
+        if (!site) return error(404, 'NOT_FOUND')
+        site.status = 'building'
+        return reply(
+          { id: 'job_build', type: 'site-build', state: 'queued', progress: 0, error: null },
+          202,
+        )
+      }
+      if (pathname === '/api/job/job_build') {
+        for (const site of sites.filter((item) => item.status === 'building')) {
+          Object.assign(site, {
+            status: 'ready',
+            datasetId: POINTCLOUD.id,
+            viewerUrl: POINTCLOUD.viewerUrl,
+            pointCount: POINTCLOUD.metadata.pointCount,
+            bounds: POINTCLOUD.metadata.bounds,
+          })
+        }
+        return reply({
+          id: 'job_build',
+          type: 'site-build',
+          state: 'succeeded',
+          progress: 100,
+          resultId: POINTCLOUD.id,
+          error: null,
+        })
+      }
+      const site = /^\/api\/sites\/([^/]+)$/.exec(pathname)
+      if (site) {
+        const index = sites.findIndex((item) => item.id === site[1])
+        if (index < 0) return error(404, 'NOT_FOUND')
+        if (method === 'PATCH') {
+          if (!editor) return error(403, 'FORBIDDEN')
+          const { name } = request.postDataJSON() as { name: string }
+          sites[index] = { ...sites[index]!, name }
+        } else if (method === 'DELETE') {
+          if (!editor) return error(403, 'FORBIDDEN')
+          sites.splice(index, 1)
+          return empty()
+        }
+        return reply(sites[index])
+      }
+      if (pathname === `/api/pointcloud/${POINTCLOUD.id}`) return reply(POINTCLOUD)
+      const file = new RegExp(`^/api/pointcloud/${POINTCLOUD.id}/viewer/(.+)$`).exec(pathname)
+      if (file) {
+        backend.octreeFiles.push(file[1]!)
+        return route.fulfill({ path: path(`${OCTREE_DIR}/${file[1]}`) })
       }
 
       backend.unknown.push(`${method} ${pathname}`)
