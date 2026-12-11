@@ -52,14 +52,14 @@ function heldBy(details: unknown): string | null {
 
 export interface ErrorContext {
   maxUploadBytes?: number | null
-  /** What failed: a tile upload (the default) or loading the map. */
-  subject?: 'tile' | 'project'
+  /** What failed: a tile upload (the default), a site write, or loading the map. */
+  subject?: 'tile' | 'site' | 'project'
 }
 
 /** Turns any failure into text for the person using the page. */
 export function describeMapError(error: unknown, context: ErrorContext = {}): string {
   if (!(error instanceof MapApiError)) return 'Something went wrong. Please try again.'
-  if (context.subject === 'project') {
+  if (context.subject === 'site' || context.subject === 'project') {
     return describeApiError(error, { subject: context.subject })
   }
   if (error.status === 0) return 'Could not reach the server. Check your connection and retry.'

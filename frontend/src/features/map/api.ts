@@ -6,6 +6,9 @@ import type {
   FootprintFeature,
   FootprintProperties,
   Limits,
+  Site,
+  SiteInput,
+  SiteStatus,
   Tile,
   TileOverlap,
 } from './types'
@@ -19,9 +22,20 @@ export interface MapApi {
   getLimits: () => Promise<Limits>
   getFootprints: (projectId: string) => Promise<FootprintCollection>
   uploadTile: (projectId: string, file: File, options?: UploadOptions) => Promise<Tile>
+  createSite: (projectId: string, input: SiteInput) => Promise<Site>
+  renameSite: (siteId: string, name: string) => Promise<Site>
+  deleteSite: (siteId: string) => Promise<void>
   /** Remove a tile and its file; sites built from it become stale. Needs the lock. */
   deleteTile?: (projectId: string, tileId: string) => Promise<void>
 }
+
+const SITE_STATUSES: ReadonlySet<SiteStatus> = new Set([
+  'empty',
+  'building',
+  'ready',
+  'stale',
+  'failed',
+])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
@@ -69,6 +83,18 @@ function parseProperties(raw: Record<string, unknown>): FootprintProperties | nu
         crs: text(raw.crs),
         areaKm2: count(raw.areaKm2),
         isDefault: raw.isDefault === true,
+      }
+    case 'site':
+      return {
+        kind: 'site',
+        id,
+        name,
+        status: SITE_STATUSES.has(raw.status as SiteStatus) ? (raw.status as SiteStatus) : 'empty',
+        layerId: text(raw.layerId),
+        pointCount:
+          typeof raw.pointCount === 'number' && Number.isFinite(raw.pointCount)
+            ? raw.pointCount
+            : null,
       }
     default:
       return null
@@ -123,7 +149,16 @@ export function createHttpMapApi(baseUrl: string = apiBaseUrl): MapApi {
     return body
   }
 
+  function sendJson(path: string, method: string, payload: unknown): Promise<unknown> {
+    return send(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  }
+
   const projectPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}`
+  const sitePath = (siteId: string) => `/api/sites/${encodeURIComponent(siteId)}`
 
   return {
     async getLimits() {
@@ -142,6 +177,18 @@ export function createHttpMapApi(baseUrl: string = apiBaseUrl): MapApi {
       ) as Promise<Tile>
     },
 
+    async createSite(projectId, { name, polygon, layerId }) {
+      const body = layerId ? { name, polygon, layerId } : { name, polygon }
+      return (await sendJson(`${projectPath(projectId)}/sites`, 'POST', body)) as Site
+    },
+
+    async renameSite(siteId, name) {
+      return (await sendJson(sitePath(siteId), 'PATCH', { name })) as Site
+    },
+
+    async deleteSite(siteId) {
+      await send(sitePath(siteId), { method: 'DELETE' })
+    },
     async deleteTile(projectId, tileId) {
       await send(`${projectPath(projectId)}/tiles/${encodeURIComponent(tileId)}`, {
         method: 'DELETE',
