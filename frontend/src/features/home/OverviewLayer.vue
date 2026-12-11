@@ -2,24 +2,27 @@
 import { onBeforeUnmount, watch } from 'vue'
 
 import L from '@/features/map/leaflet'
+import { siteLabel, siteStyle } from '@/features/map/siteStyle'
 
 import { haloStyle, ringToLatLngs, tileCode } from './mapStyle'
 import type { WorkspaceProject } from './useWorkspace'
 
 /**
- * Projects that are not open, drawn as their own map draws them (tiles in the project's colour).
- * Clicks go through to the map, which lists everything there.
+ * Projects that are not open, drawn as their own map draws them (tiles in the project's colour,
+ * sites by status with their labels). Clicks go through to the map, which lists everything
+ * there.
  */
 const props = defineProps<{
   map: L.Map | null
   projects: WorkspaceProject[]
-  show: { tiles: boolean }
+  show: { tiles: boolean; sites: boolean }
 }>()
 
 const LABEL_ZOOM = 13
 const groups = {
   tiles: L.featureGroup(),
   labels: L.featureGroup(),
+  sites: L.featureGroup(),
 }
 
 // Reloads of the same data leave the layers alone, so the labels do not blink.
@@ -56,6 +59,14 @@ function draw(): void {
           .setLatLng(L.latLngBounds(ring).getCenter())
           .setContent(tileCode(p.name))
           .addTo(groups.labels)
+      } else if (p.kind === 'site') {
+        L.polygon(ring, siteStyle(p, false))
+          .bindTooltip(siteLabel(p, null), {
+            permanent: true,
+            direction: 'center',
+            className: 'fp-site-label',
+          })
+          .addTo(groups.sites)
       }
     }
   }
@@ -68,11 +79,13 @@ function sync(): void {
   const want = {
     tiles: props.show.tiles,
     labels: props.show.tiles && m.getZoom() >= LABEL_ZOOM,
+    sites: props.show.sites,
   }
   for (const [key, group] of Object.entries(groups) as [keyof typeof groups, L.FeatureGroup][]) {
     if (want[key] && !m.hasLayer(group)) group.addTo(m)
     if (!want[key] && m.hasLayer(group)) group.remove()
   }
+  groups.sites.bringToFront()
 }
 
 watch(

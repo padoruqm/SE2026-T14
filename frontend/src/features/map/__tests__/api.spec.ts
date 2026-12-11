@@ -60,7 +60,7 @@ describe('map api over fetch', () => {
     await expect(api.getLimits()).rejects.toMatchObject({ code: 'BAD_RESPONSE' })
   })
 
-  it('loads footprints of the encoded project and keeps tile and layer features', async () => {
+  it('loads footprints of the encoded project and keeps tile and site features', async () => {
     fetchMock.mockResolvedValue(json(200, footprints))
 
     const result = await api.getFootprints('prj a/1')
@@ -71,7 +71,7 @@ describe('map api over fetch', () => {
     expect(result.features.filter((feature) => feature.properties.kind === 'layer')).toHaveLength(1)
   })
 
-  it('keeps every tile and layer field the backend sends', () => {
+  it('keeps every tile, layer and site field the backend sends', () => {
     const result = parseFootprints({
       type: 'FeatureCollection',
       features: [
@@ -100,6 +100,13 @@ describe('map api over fetch', () => {
           areaKm2: 4.5,
           isDefault: false,
         }),
+        feature('site', {
+          id: 'site_1',
+          name: 'S',
+          status: 'ready',
+          layerId: 'layer_1',
+          pointCount: 823210,
+        }),
       ],
     })
 
@@ -126,6 +133,36 @@ describe('map api over fetch', () => {
         crs: 'EPSG:7856',
         areaKm2: 4.5,
         isDefault: false,
+      },
+      {
+        kind: 'site',
+        id: 'site_1',
+        name: 'S',
+        status: 'ready',
+        layerId: 'layer_1',
+        pointCount: 823210,
+      },
+    ])
+  })
+
+  it('fills the site fields an older server omits and drops unknown statuses', () => {
+    const result = parseFootprints({
+      type: 'FeatureCollection',
+      features: [
+        feature('site', { id: 'site_1', name: 'S', status: 'weird', pointCount: null }),
+        feature('site', { id: 'site_2', name: 'T', status: 'building' }),
+      ],
+    })
+
+    expect(result.features.map((f) => f.properties)).toEqual([
+      { kind: 'site', id: 'site_1', name: 'S', status: 'empty', layerId: null, pointCount: null },
+      {
+        kind: 'site',
+        id: 'site_2',
+        name: 'T',
+        status: 'building',
+        layerId: null,
+        pointCount: null,
       },
     ])
   })
@@ -169,12 +206,65 @@ describe('map api over fetch', () => {
     expect(() => parseFootprints({ nope: true })).toThrow(MapApiError)
   })
 
+  it('posts a new site as name and polygon', async () => {
+    fetchMock.mockResolvedValue(json(201, { id: 'site_1', name: 'North', status: 'empty' }))
+    const polygon: [number, number][] = [
+      [151.1, -34.1],
+      [151.2, -34.1],
+      [151.2, -34.0],
+      [151.1, -34.0],
+    ]
+
+    const site = await api.createSite('prj_1', { name: 'North', polygon, layerId: 'lyr_a' })
+
+    expect(site.id).toBe('site_1')
+    expect(call().url).toBe('/api/projects/prj_1/sites')
+    expect(call().init.method).toBe('POST')
+    expect(new Headers(call().init.headers).get('Content-Type')).toBe('application/json')
+    expect(JSON.parse(String(call().init.body))).toEqual({
+      name: 'North',
+      polygon,
+      layerId: 'lyr_a',
+    })
+  })
+
+  it('leaves the layer to the server when no layer is known', async () => {
+    fetchMock.mockResolvedValue(json(201, { id: 'site_1', name: 'North', status: 'empty' }))
+    const polygon: [number, number][] = [
+      [151.1, -34.1],
+      [151.2, -34.1],
+      [151.2, -34.0],
+    ]
+
+    await api.createSite('prj_1', { name: 'North', polygon, layerId: null })
+
+    expect(JSON.parse(String(call().init.body))).toEqual({ name: 'North', polygon })
+  })
+
+  it('renames a site with a PATCH carrying only the name', async () => {
+    fetchMock.mockResolvedValue(json(200, { id: 'site_1', name: 'South', status: 'empty' }))
+
+    await api.renameSite('site_1', 'South')
+
+    expect(call().url).toBe('/api/sites/site_1')
+    expect(call().init.method).toBe('PATCH')
+    expect(JSON.parse(String(call().init.body))).toEqual({ name: 'South' })
+  })
+
+  it('deletes a site and accepts the empty 204 body', async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
+
+    await expect(api.deleteSite('site_1')).resolves.toBeUndefined()
+    expect(call().url).toBe('/api/sites/site_1')
+    expect(call().init.method).toBe('DELETE')
+  })
+
   it('turns an error body into a MapApiError with code, message and details', async () => {
     fetchMock.mockResolvedValue(
       json(409, { error: { code: 'LOCKED', message: 'Held', details: { heldBy: 'alice' } } }),
     )
 
-    await expect(api.getFootprints('prj_1')).rejects.toMatchObject({
+    await expect(api.deleteSite('site_1')).rejects.toMatchObject({
       status: 409,
       code: 'LOCKED',
       message: 'Held',

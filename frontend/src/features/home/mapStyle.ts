@@ -1,5 +1,6 @@
 import type L from '@/features/map/leaflet'
 
+export { SITE_COLORS } from '@/features/map/siteStyle'
 export { tileCode } from '@/features/map/format'
 
 /** Inspected local files, not uploaded yet. */

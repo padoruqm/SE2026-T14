@@ -2,7 +2,7 @@ import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from
 
 import type { MapApi } from './api'
 import { describeMapError, isAbortError } from './errors'
-import type { FootprintCollection, FootprintFeature, TileProperties } from './types'
+import type { FootprintCollection, FootprintFeature, SiteProperties, TileProperties } from './types'
 
 const EMPTY: FootprintCollection = { type: 'FeatureCollection', features: [] }
 
@@ -61,11 +61,12 @@ export function useFootprints(
       .filter((properties): properties is T => properties.kind === kind)
 
   const tiles = computed(() => isKind<TileProperties>('tile'))
+  const sites = computed(() => isKind<SiteProperties>('site'))
   const totals = computed(() => ({
     tiles: tiles.value.length,
     points: tiles.value.reduce((sum, tile) => sum + tile.pointCount, 0),
     bytes: tiles.value.reduce((sum, tile) => sum + (tile.sizeBytes ?? 0), 0),
   }))
 
-  return { collection, loaded, loading, error, tiles, totals, reload }
+  return { collection, loaded, loading, error, tiles, sites, totals, reload }
 }
