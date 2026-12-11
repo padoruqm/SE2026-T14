@@ -1,0 +1,1008 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { RouterLink } from 'vue-router'
+
+import { useAuth } from '@/features/auth/useAuth'
+import { getProject, type Project } from '@/features/projects/api'
+import { editingProject } from '@/features/projects/editing'
+import LockBanner from '@/features/projects/LockBanner.vue'
+import { useProjectLock } from '@/features/projects/useProjectLock'
+import { colorRamp, nextColorRamp } from '@/features/viewer/colorRamps'
+import { formatPointCount } from '@/features/viewer/formatMetadata'
+import ViewerCanvas from '@/features/viewer/ViewerCanvas.vue'
+import ClassificationLegend from '@/features/viewer/ClassificationLegend.vue'
+import { checkWebGL } from '@/features/viewer/checkWebGL'
+import {
+  allVisible,
+  hiddenCount,
+  isAllVisible,
+  presentClasses,
+  type ClassCounts,
+} from '@/features/viewer/classVisibility'
+import { backgroundOption, sceneTheme, useSceneBackground } from '@/features/viewer/sceneBackground'
+import {
+  COLOR_MODE_OPTIONS,
+  disabledColorModes,
+  selectDefaultColorMode,
+  type ColorMode,
+  type PointAttributeInfo,
+} from '@/features/viewer/colorModes'
+import type { PotreeViewerHandle } from '@/features/viewer/potreeViewer'
+import {
+  POINT_SIZE_RANGE,
+  pointBudgetLabel,
+  stepPointBudget,
+  type CameraPreset,
+  type CameraState,
+  type ViewerSettings,
+} from '@/features/viewer/viewerSettings'
+import AppIcon from '@/shared/AppIcon.vue'
+import ErrorState from '@/shared/ErrorState.vue'
+import LoadingState from '@/shared/LoadingState.vue'
+import { apiBaseUrl } from '@/shared/config'
+import PanelResizeHandle from '@/shared/PanelResizeHandle.vue'
+import { NARROW_VIEWPORT, useMediaQuery } from '@/shared/useMediaQuery'
+import { useResizablePanel } from '@/shared/useResizablePanel'
+
+import { describeBuildFailure } from '@/shared/apiErrors'
+
+import type { SizeEstimate } from './api'
+import DisplayPanel from './DisplayPanel.vue'
+import EditorSidePanel, { EDITOR_TABS, type EditorTab } from './EditorSidePanel.vue'
+import HotkeyCheatSheet from './HotkeyCheatSheet.vue'
+import InfoPanel from './InfoPanel.vue'
+import PerfOverlay from './PerfOverlay.vue'
+import StatusChip from './StatusChip.vue'
+import SiteBoxOverlay from './SiteBoxOverlay.vue'
+import { getSiteEstimate } from './api'
+import { tabHold } from './tabLock'
+import { bindPointSizeWheel, useHotkeys, type EditorActions, type Hotkey } from './hotkeys'
+import { autoBudgetReason, useSiteViews } from './siteViews'
+import { useSiteBuild } from './useSiteBuild'
+import { useSites } from './useSites'
+import CameraPanel from './CameraPanel.vue'
+
+const props = defineProps<{ id: string; siteId: string }>()
+
+const webgl = checkWebGL()
+const auth = useAuth()
+// Editing needs Edit (here or on the map); just opening a site never takes the lock.
+const editing = computed(() => auth.isEditor.value && editingProject.value === props.id)
+const lock = useProjectLock(() => (editing.value ? props.id : ''), {
+  readonly: () => !editing.value,
+})
+const readonly = computed(() => !editing.value || lock.state.value !== 'held')
+const notEditingReason = computed(() =>
+  !editing.value ? 'Press Edit to change this site' : 'Waiting for the editing lock',
+)
+function toggleEdit(): void {
+  editingProject.value = editing.value ? null : props.id
+}
+const mapHref = computed(() => ({
+  path: '/',
+  query: { project: props.id, focus: `site:${props.siteId}` },
+}))
+
+const { state: sitesState, sites, error: sitesError, reload, replace } = useSites(() => props.id)
+const site = computed(() => sites.value.find((item) => item.id === props.siteId) ?? null)
+
+const project = ref<Project | null>(null)
+watch(
+  () => props.id,
+  (id) => {
+    project.value = null
+    getProject(id)
+      .then((loaded) => id === props.id && (project.value = loaded))
+      .catch(() => {})
+  },
+  { immediate: true },
+)
+const layerLabel = computed(() => {
+  const layerId = site.value?.layerId
+  return project.value?.layers?.find((layer) => layer.id === layerId)?.label ?? null
+})
+
+const views = useSiteViews()
+const view = computed(() => views.get(props.siteId))
+
+const builds = useSiteBuild({ onFinished: replace })
+const build = computed(() => builds.of(props.siteId))
+const building = computed(
+  () =>
+    site.value?.status === 'building' ||
+    (build.value.state !== 'idle' && build.value.state !== 'failed'),
+)
+const buildError = computed(
+  () =>
+    build.value.error ??
+    (site.value?.status === 'failed' ? describeBuildFailure(site.value.error) : null),
+)
+const failed = computed(
+  () => !building.value && (site.value?.status === 'failed' || build.value.state === 'failed'),
+)
+
+// A site that is already building when the page opens has no job of ours to follow.
+watch(
+  () => [site.value?.id, site.value?.status] as const,
+  ([id, status]) => {
+    if (id && status === 'building') void builds.watchSite(id)
+  },
+  { immediate: true },
+)
+
+async function startBuild(): Promise<void> {
+  const current = site.value
+  if (!current || readonly.value) return
+  void builds.start(current.id)
+}
+
+// How big a build would be: a warning above the soft limit, Build off above the hard one.
+const estimate = ref<SizeEstimate | null>(null)
+watch(
+  () => [props.siteId, site.value?.updatedAt, site.value?.tileIds.join()] as const,
+  async ([siteId], _old, onCleanup) => {
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      const value = await getSiteEstimate(siteId, controller.signal)
+      if (siteId === props.siteId) estimate.value = value
+    } catch {
+      if (!controller.signal.aborted) estimate.value = null
+    }
+  },
+  { immediate: true },
+)
+const sizeNote = computed(() => {
+  const e = estimate.value
+  if (!e || e.level === 'ok') return null
+  const points = formatPointCount(e.points)
+  return e.level === 'over'
+    ? {
+        level: 'over',
+        text: `Too large to build: about ${points} points (the limit is ${formatPointCount(e.maxPoints)}). Draw a smaller site or split it.`,
+      }
+    : {
+        level: 'warn',
+        text: `Large site: about ${points} points before its recipe. The build may take several minutes.`,
+      }
+})
+
+const buildLabel = computed(() => (site.value?.datasetId || failed.value ? 'Rebuild' : 'Build'))
+
+// One viewer at a time: the canvas is keyed by site and dataset, so another tab, or a
+// finished build, replaces it and the old WebGL context goes away with it.
+const stage = computed(() => {
+  const current = site.value
+  // A failed rebuild keeps the previous dataset viewable.
+  if (!current || !current.datasetId || current.status === 'building') return null
+  const path = current.viewerUrl ?? `/api/pointcloud/${current.datasetId}/viewer/metadata.json`
+  return {
+    siteId: current.id,
+    url: path.startsWith('/') ? `${apiBaseUrl}${path}` : path,
+    key: `${current.id}|${path}`,
+  }
+})
+const stages = computed(() => (stage.value ? [stage.value] : []))
+
+const handle = shallowRef<PotreeViewerHandle | null>(null)
+const pointAttributes = ref<PointAttributeInfo[] | null>(null)
+const elevationBounds = ref<[number, number] | null>(null)
+const edlSupported = ref(true)
+let stopSettingsSync: (() => void) | null = null
+
+const colorMode = computed<ColorMode>(
+  () =>
+    view.value.colorMode ??
+    (pointAttributes.value ? selectDefaultColorMode(pointAttributes.value) : 'elevation'),
+)
+const unavailableColorModes = computed(() =>
+  pointAttributes.value ? disabledColorModes(pointAttributes.value) : [],
+)
+
+function onReady(ready: PotreeViewerHandle, siteId: string): void {
+  handle.value = ready
+  edlSupported.value = ready.supportsEdl()
+  stopSettingsSync?.()
+  // Fly mode changes the speed with the wheel, so the store follows Potree for that.
+  stopSettingsSync = ready.onSettingsChange(() =>
+    views.update(siteId, { settings: { moveSpeed: ready.getSettings().moveSpeed } }),
+  )
+}
+
+function onLoaded(attributes: PointAttributeInfo[]): void {
+  pointAttributes.value = attributes
+  elevationBounds.value = handle.value?.getElevationBounds() ?? null
+}
+
+function onRelease(siteId: string, camera: CameraState | null): void {
+  views.saveCamera(siteId, camera)
+  stopSettingsSync?.()
+  stopSettingsSync = null
+  handle.value = null
+  pointAttributes.value = null
+  elevationBounds.value = null
+  classCounts.value = null
+}
+
+function changeSettings(patch: Partial<ViewerSettings>): void {
+  views.update(props.siteId, { settings: patch })
+}
+
+function usePreset(preset: CameraPreset): void {
+  handle.value?.setPreset(preset)
+}
+
+// 3D view look: background (one for the app), classes shown (per site, display only), tilt.
+const sceneBackground = useSceneBackground()
+const stageTheme = computed(() => sceneTheme(sceneBackground.background.value))
+const classCounts = ref<ClassCounts | null>(null)
+const hiddenClassCount = computed(() => {
+  const classes = view.value.classes
+  if (isAllVisible(classes)) return 0
+  const present = presentClasses(classCounts.value)
+  return present ? hiddenCount(classes, present) : classes.hidden.length
+})
+
+const narrow = useMediaQuery(NARROW_VIEWPORT)
+const panelOpen = ref(!narrow.value)
+const { width: panelWidth, startResize } = useResizablePanel('pce.editor.panelWidth')
+watch(narrow, (isNarrow) => (panelOpen.value = !isNarrow))
+const panelTab = ref<EditorTab>('info')
+const statsOpen = ref(false)
+const cheatOpen = ref(false)
+
+// View toggles kept per browser: the site's bounding box.
+const showBox = ref(localStorage.getItem('pce.3d.siteBox') === '1')
+watch(showBox, (on) => localStorage.setItem('pce.3d.siteBox', on ? '1' : '0'))
+
+const actions: EditorActions = {
+  toggleSiteBox: () => (showBox.value = !showBox.value),
+  cycleColorMode() {
+    if (!handle.value) return
+    const usable = COLOR_MODE_OPTIONS.map((option) => option.value).filter(
+      (mode) => !unavailableColorModes.value.includes(mode),
+    )
+    const next = usable[(usable.indexOf(colorMode.value) + 1) % usable.length]
+    if (next) views.update(props.siteId, { colorMode: next })
+  },
+  stepTab(direction) {
+    if (tabHold()) return
+    panelOpen.value = true
+    const ids = EDITOR_TABS.map((item) => item.id)
+    const index = ids.indexOf(panelTab.value)
+    panelTab.value = ids[(index + direction + ids.length) % ids.length]!
+  },
+  toggleFly: () =>
+    changeSettings({ controls: view.value.settings.controls === 'fly' ? 'orbit' : 'fly' }),
+  isFlying: () => view.value.settings.controls === 'fly',
+  toggleProjection: () =>
+    changeSettings({
+      projection:
+        view.value.settings.projection === 'orthographic' ? 'perspective' : 'orthographic',
+    }),
+  resetView: () => usePreset('reset'),
+  setPreset: usePreset,
+  toggleEdl() {
+    if (!handle.value || !edlSupported.value) return
+    const { edl } = view.value.settings
+    changeSettings({ edl: { ...edl, enabled: !edl.enabled } })
+  },
+  toggleStats: () => (statsOpen.value = !statsOpen.value),
+  toggleCheatSheet: () => (cheatOpen.value = !cheatOpen.value),
+  stepPointSize(direction) {
+    const { min, max, step } = POINT_SIZE_RANGE
+    const next = Math.min(max, Math.max(min, view.value.pointSize + direction * step))
+    views.update(props.siteId, { pointSize: next })
+    // Alt + scroll changes it too: say where it is now.
+    showFeedback(`Point size ${next}`)
+  },
+  stepPointBudget(direction) {
+    changeSettings({ pointBudget: stepPointBudget(view.value.settings.pointBudget, direction) })
+  },
+  cycleBackground: () => sceneBackground.cycle(),
+  cycleColorRamp() {
+    changeSettings({ colorRamp: nextColorRamp(view.value.settings.colorRamp) })
+    // The ramp colours Elevation: show it.
+    if (colorMode.value !== 'elevation') views.update(props.siteId, { colorMode: 'elevation' })
+  },
+}
+// What the last hotkey did, shown briefly at the bottom of the 3D view.
+const feedback = ref<{ text: string; key: number } | null>(null)
+let feedbackTimer: ReturnType<typeof setTimeout> | undefined
+function showFeedback(text: string): void {
+  feedback.value = { text, key: (feedback.value?.key ?? 0) + 1 }
+  clearTimeout(feedbackTimer)
+  feedbackTimer = setTimeout(() => (feedback.value = null), 1600)
+}
+onBeforeUnmount(() => clearTimeout(feedbackTimer))
+const onOff = (on: boolean) => (on ? 'on' : 'off')
+function describeHotkey(hotkey: Hotkey): string | null {
+  const settings = view.value.settings
+  switch (hotkey.id) {
+    case 'cheat-sheet':
+      return null
+    case 'color-mode':
+      return `Colour: ${COLOR_MODE_OPTIONS.find((o) => o.value === colorMode.value)?.label ?? colorMode.value}`
+    case 'site-box':
+      return `Site box ${onOff(showBox.value)}`
+    case 'tab-previous':
+    case 'tab-next':
+      return `Panel: ${EDITOR_TABS.find((tab) => tab.id === panelTab.value)?.label ?? panelTab.value}`
+    case 'toggle-fly':
+      return settings.controls === 'fly' ? 'Camera: fly' : 'Camera: orbit'
+    case 'toggle-projection':
+      return settings.projection === 'orthographic' ? 'Orthographic' : 'Perspective'
+    case 'budget-down':
+    case 'budget-up':
+      return `Point budget: ${pointBudgetLabel(settings.pointBudget)}`
+    case 'toggle-edl':
+      return edlSupported.value
+        ? `Eye-dome lighting ${onOff(settings.edl.enabled)}`
+        : 'Eye-dome lighting is not available'
+    case 'color-ramp':
+      return `Elevation colours: ${colorRamp(view.value.settings.colorRamp).label}`
+    case 'cycle-background':
+      return `Background: ${backgroundOption(sceneBackground.background.value).label}`
+    case 'toggle-stats':
+      return `FPS and memory ${onOff(statsOpen.value)}`
+    default:
+      return hotkey.label
+  }
+}
+useHotkeys(actions, {
+  onRun: (hotkey) =>
+    void nextTick(() => {
+      const text = describeHotkey(hotkey)
+      if (text) showFeedback(text)
+    }),
+})
+
+const stageElement = useTemplateRef<HTMLElement>('stageElement')
+let unbindWheel: (() => void) | null = null
+watch(stageElement, (element) => {
+  unbindWheel?.()
+  unbindWheel = element ? bindPointSizeWheel(element, actions) : null
+})
+onBeforeUnmount(() => unbindWheel?.())
+
+const unavailableMessage = computed(() => {
+  const current = site.value
+  if (!current || current.datasetId) return null
+  return failed.value ? 'failed' : 'empty'
+})
+</script>
+
+<template>
+  <section class="editor-page">
+    <div v-if="sitesState === 'loading' && sites.length === 0" class="editor-state">
+      <h1 class="sr-only">Site editor</h1>
+      <LoadingState label="Loading sites…" />
+    </div>
+
+    <div v-else-if="sitesState === 'error' && sites.length === 0" class="editor-state">
+      <h1 class="sr-only">Site editor</h1>
+      <ErrorState :message="sitesError ?? ''" retryable @retry="reload">
+        <RouterLink class="button-link" :to="{ path: '/', query: { project: id } }">
+          <AppIcon name="map" /> Back to the map
+        </RouterLink>
+      </ErrorState>
+    </div>
+
+    <div v-else-if="!site" class="editor-state">
+      <h1 class="sr-only">Site editor</h1>
+      <ErrorState
+        :title="sites.length === 0 ? 'No sites yet' : 'Site not found'"
+        :message="
+          sites.length === 0
+            ? 'Draw a site on the map to start editing.'
+            : 'This site does not exist or was removed.'
+        "
+      >
+        <RouterLink class="button-link" :to="{ path: '/', query: { project: id } }">
+          <AppIcon name="map" /> Back to the map
+        </RouterLink>
+      </ErrorState>
+    </div>
+
+    <template v-else>
+      <div class="editor-body">
+        <div
+          ref="stageElement"
+          class="editor-stage"
+          :class="stageTheme.class"
+          :style="stageTheme.style"
+          @contextmenu.prevent
+        >
+          <ErrorState
+            v-if="!webgl"
+            title="3D view is not available"
+            message="Your browser could not start WebGL, which the editor needs. Turn on hardware acceleration or try another browser."
+          />
+
+          <div v-else-if="building" class="stage-message" data-state="building">
+            <h2>Building {{ site.name }}</h2>
+            <p class="muted">
+              {{
+                build.state === 'queued'
+                  ? 'Waiting in the queue…'
+                  : 'Cutting the tiles and preparing the 3D view. This can take a few minutes.'
+              }}
+            </p>
+            <progress aria-label="Build progress" max="100" :value="build.progress ?? undefined" />
+            <p v-if="build.progress !== null" class="muted">{{ Math.round(build.progress) }}%</p>
+          </div>
+
+          <div
+            v-else-if="unavailableMessage"
+            class="stage-message"
+            :data-state="unavailableMessage"
+          >
+            <template v-if="unavailableMessage === 'failed'">
+              <h2>Build failed</h2>
+              <p class="error-text" role="alert">{{ buildError }}</p>
+              <p v-if="readonly" class="muted">An editor has to rebuild this site.</p>
+            </template>
+            <template v-else>
+              <h2>No 3D data yet</h2>
+              <p class="muted">
+                {{
+                  !auth.isEditor.value
+                    ? 'An editor has not built this site yet.'
+                    : readonly
+                      ? 'This site has not been built. Press Edit, then Build: building cuts the tiles to the site and prepares the 3D view.'
+                      : 'This site has not been built. Building cuts the tiles to the site and prepares the 3D view.'
+                }}
+              </p>
+            </template>
+            <button
+              v-if="!readonly"
+              type="button"
+              class="primary"
+              :disabled="estimate?.level === 'over'"
+              @click="startBuild"
+            >
+              {{ buildLabel }}
+            </button>
+            <p v-if="sizeNote" class="size-note" :class="sizeNote.level" data-testid="size-note">
+              {{ sizeNote.text }}
+            </p>
+          </div>
+
+          <template v-else>
+            <ViewerCanvas
+              v-for="entry in stages"
+              :key="entry.key"
+              :url="entry.url"
+              :point-size="view.pointSize"
+              :color-mode="colorMode"
+              :settings="view.settings"
+              :camera="view.camera"
+              :background="sceneBackground.background.value"
+              :class-visibility="view.classes"
+              @ready="onReady($event, entry.siteId)"
+              @loaded="onLoaded"
+              @release="onRelease(entry.siteId, $event)"
+              @class-counts="classCounts = $event"
+            />
+            <SiteBoxOverlay v-if="showBox && handle" :handle="handle" />
+            <Transition name="feedback">
+              <p
+                v-if="feedback"
+                :key="feedback.key"
+                class="hotkey-feedback"
+                role="status"
+                data-testid="hotkey-feedback"
+              >
+                {{ feedback.text }}
+              </p>
+            </Transition>
+            <div v-if="handle" class="stage-legend">
+              <ClassificationLegend
+                v-if="colorMode === 'classification'"
+                :visibility="view.classes"
+                :counts="classCounts"
+                @update:visibility="views.update(siteId, { classes: $event })"
+              />
+              <p v-else-if="hiddenClassCount > 0" class="classes-chip" role="status">
+                {{ hiddenClassCount }} {{ hiddenClassCount === 1 ? 'class' : 'classes' }} hidden
+                <button type="button" @click="views.update(siteId, { classes: allVisible() })">
+                  Show all
+                </button>
+              </p>
+            </div>
+            <div v-if="statsOpen" class="stage-overlay">
+              <PerfOverlay :handle="handle" @close="statsOpen = false" />
+            </div>
+            <HotkeyCheatSheet v-if="cheatOpen" @close="cheatOpen = false" />
+          </template>
+          <button
+            type="button"
+            class="panel-toggle"
+            aria-label="Side panel"
+            aria-controls="side-panel"
+            :aria-expanded="panelOpen"
+            @click="panelOpen = !panelOpen"
+          >
+            <AppIcon name="panel" />
+            Panel
+          </button>
+        </div>
+
+        <aside
+          id="side-panel"
+          class="editor-aside"
+          :class="{ closed: !panelOpen }"
+          :style="narrow ? undefined : { width: `${panelWidth}px` }"
+        >
+          <PanelResizeHandle v-if="!narrow" @start="startResize" />
+          <LockBanner
+            v-if="lock.state.value === 'lost'"
+            :state="lock.state.value"
+            :held-by="lock.heldBy.value"
+            @retry="lock.acquire()"
+          />
+
+          <header class="aside-head">
+            <RouterLink class="button-link back" :to="mapHref" title="This site on the map">
+              <AppIcon name="map" /> Back to the map
+            </RouterLink>
+            <div class="aside-title">
+              <h1 :title="site.name">{{ site.name }}</h1>
+              <StatusChip :status="site.status" />
+            </div>
+            <p v-if="project" class="muted project-name">{{ project.name }}</p>
+            <nav v-if="sites.length > 1" class="site-list" aria-label="Sites of this project">
+              <RouterLink
+                v-for="item in sites"
+                :key="item.id"
+                :to="`/projects/${encodeURIComponent(id)}/sites/${encodeURIComponent(item.id)}`"
+                class="site-link"
+                :aria-current="item.id === siteId ? 'page' : undefined"
+              >
+                <span class="site-name">{{ item.name }}</span>
+                <StatusChip :status="item.status" />
+              </RouterLink>
+            </nav>
+            <div class="aside-actions">
+              <span v-if="!auth.isEditor.value" class="readonly-badge" data-testid="readonly-badge">
+                <AppIcon name="eye" :size="14" />
+                Viewer
+              </span>
+              <button
+                v-if="auth.isEditor.value"
+                type="button"
+                data-testid="edit-project"
+                :class="editing ? 'editing' : 'primary'"
+                :aria-pressed="editing"
+                @click="toggleEdit"
+              >
+                <AppIcon :name="editing ? 'check' : 'pencil'" />
+                {{ editing ? 'Done editing' : 'Edit' }}
+              </button>
+              <button
+                v-if="auth.isEditor.value && site.datasetId && !building"
+                type="button"
+                :class="{ primary: !readonly && site.status !== 'ready' }"
+                :disabled="readonly || estimate?.level === 'over'"
+                :title="
+                  readonly
+                    ? notEditingReason
+                    : (sizeNote?.text ?? 'Rebuild the site from its tiles and recipe')
+                "
+                @click="startBuild"
+              >
+                <AppIcon name="reset" />
+                Rebuild
+              </button>
+              <button
+                type="button"
+                class="background-toggle"
+                data-testid="background-toggle"
+                :aria-label="`Background: ${backgroundOption(sceneBackground.background.value).label}. Change (B)`"
+                :title="`Background: ${backgroundOption(sceneBackground.background.value).label} (B)`"
+                @click="actions.cycleBackground()"
+              >
+                <span
+                  class="bg-dot"
+                  :class="sceneBackground.background.value"
+                  :style="{ background: backgroundOption(sceneBackground.background.value).swatch }"
+                  aria-hidden="true"
+                />
+                <span class="bg-label">Background</span>
+              </button>
+              <button
+                type="button"
+                :aria-pressed="showBox"
+                title="Site bounding box (X)"
+                @click="actions.toggleSiteBox()"
+              >
+                <AppIcon name="bbox" /> Box
+              </button>
+              <button
+                type="button"
+                :aria-pressed="statsOpen"
+                aria-label="FPS and memory"
+                title="FPS and memory (P)"
+                @click="actions.toggleStats()"
+              >
+                <AppIcon name="fps" /> FPS
+              </button>
+              <button
+                type="button"
+                aria-label="Hotkeys"
+                title="Hotkeys (?)"
+                @click="actions.toggleCheatSheet()"
+              >
+                <AppIcon name="help" /> Keys
+              </button>
+            </div>
+            <p
+              v-if="sizeNote && auth.isEditor.value && site.datasetId"
+              class="size-note"
+              :class="sizeNote.level"
+            >
+              {{ sizeNote.text }}
+            </p>
+          </header>
+          <div v-if="site.status === 'stale' && !building" role="status" class="stale-banner">
+            <AppIcon name="alert" :size="16" />
+            <p>
+              <strong>Recipe changed:</strong> the 3D view still shows the last build.<template
+                v-if="!readonly"
+              >
+                Rebuild to apply it (export is off until then).</template
+              >
+            </p>
+            <button v-if="!readonly" type="button" class="primary" @click="startBuild">
+              Rebuild
+            </button>
+          </div>
+          <div
+            v-else-if="failed && site.datasetId"
+            role="alert"
+            class="stale-banner failed-banner"
+            data-testid="failed-banner"
+          >
+            <AppIcon name="alert" :size="16" />
+            <p>
+              <strong>Build failed:</strong> {{ buildError }}
+              <span class="muted">The 3D view shows the previous build.</span>
+            </p>
+            <button v-if="!readonly" type="button" class="primary" @click="startBuild">
+              Rebuild
+            </button>
+          </div>
+
+          <EditorSidePanel v-model:tab="panelTab" class="aside-tabs">
+            <template #info>
+              <InfoPanel :site="site" :layer-label="layerLabel" :estimate="estimate" />
+            </template>
+            <template #camera>
+              <CameraPanel
+                :controls="view.settings.controls"
+                :move-speed="view.settings.moveSpeed"
+                :projection="view.settings.projection"
+                :fov="view.settings.fov"
+                :disabled="!handle"
+                @change="changeSettings"
+                @preset="usePreset"
+              />
+            </template>
+            <template #display>
+              <DisplayPanel
+                :color-mode="colorMode"
+                :disabled-color-modes="unavailableColorModes"
+                :point-size="view.pointSize"
+                :edl="view.settings.edl"
+                :edl-supported="edlSupported"
+                :point-budget="view.settings.pointBudget"
+                :auto-budget-reason="autoBudgetReason"
+                :elevation-bounds="elevationBounds"
+                :elevation-range="view.settings.elevationRange"
+                :color-ramp="view.settings.colorRamp"
+                :disabled="!handle"
+                :background="sceneBackground.background.value"
+                @update:color-mode="views.update(siteId, { colorMode: $event })"
+                @update:point-size="views.update(siteId, { pointSize: $event })"
+                @update:background="sceneBackground.set($event)"
+                @change="changeSettings"
+              />
+            </template>
+          </EditorSidePanel>
+        </aside>
+      </div>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.editing,
+.editing:hover {
+  border-color: var(--color-warning);
+  background: rgb(227 179 65 / 15%);
+  color: var(--color-warning);
+}
+.editor-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.editor-state {
+  padding: var(--space-5) var(--space-4);
+}
+
+.editor-aside {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--panel-w);
+  min-height: 0;
+  border-left: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.editor-aside.closed {
+  display: none;
+}
+
+.aside-head {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.back {
+  justify-self: start;
+}
+
+.aside-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.aside-title h1 {
+  min-width: 0;
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.project-name {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.site-list {
+  display: grid;
+  max-height: 9rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.site-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.site-link:nth-child(even) {
+  background: var(--color-row-alt);
+}
+
+.site-link[aria-current='page'] {
+  background: var(--color-surface-raised);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+  font-weight: 600;
+}
+
+.aside-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.aside-tabs {
+  flex: 1;
+  min-height: 0;
+}
+
+.aside-tabs.side-panel {
+  position: static;
+  width: auto;
+  max-height: none;
+  border-top: 0;
+  border-left: 0;
+  box-shadow: none;
+}
+
+.panel-toggle {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: 20;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 40%);
+}
+
+.panel-toggle[aria-expanded='true'] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.stale-banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-warning);
+  background: rgb(227 179 65 / 12%);
+  color: var(--color-warning);
+  font-size: var(--text-sm);
+}
+
+.stale-banner p {
+  flex: 1;
+}
+
+.failed-banner {
+  border-bottom-color: var(--color-danger);
+  background: rgb(255 128 120 / 10%);
+  color: var(--color-danger);
+}
+
+.readonly-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: center;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.stale-banner strong {
+  color: var(--color-text);
+}
+
+.editor-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: var(--scene-bg, #000);
+}
+
+.stage-legend {
+  position: absolute;
+  bottom: var(--space-3);
+  left: var(--space-3);
+  z-index: 2;
+}
+
+.classes-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-overlay);
+  font-size: var(--text-sm);
+}
+
+.classes-chip button {
+  min-height: 1.5rem;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+}
+
+.background-toggle {
+  gap: var(--space-1);
+}
+
+.bg-dot {
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+}
+
+.stage-message {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  width: min(100% - 2rem, 26rem);
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.stage-message h2 {
+  font-size: var(--text-xl);
+}
+
+.stage-message progress {
+  max-width: 18rem;
+}
+
+.stage-overlay {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  z-index: 2;
+}
+
+@media (max-width: 899px) {
+  .editor-body {
+    flex-direction: column;
+  }
+
+  .editor-aside {
+    width: auto;
+    max-height: 50%;
+    border-left: 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .stage-legend {
+    top: var(--space-3);
+    bottom: auto;
+  }
+}
+.hotkey-feedback {
+  position: absolute;
+  bottom: var(--space-5);
+  left: 50%;
+  z-index: 5;
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 999px;
+  background: rgb(12 16 22 / 85%);
+  color: #fff;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.feedback-leave-active {
+  transition: opacity 0.3s;
+}
+.feedback-leave-to {
+  opacity: 0;
+}
+.size-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+}
+.size-note.warn {
+  color: var(--color-warning);
+}
+.size-note.over {
+  color: var(--color-danger, #f87171);
+}
+</style>
