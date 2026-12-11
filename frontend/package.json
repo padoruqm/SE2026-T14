@@ -21,8 +21,10 @@
     "format": "prettier --write --experimental-cli src/"
   },
   "dependencies": {
+    "@vueuse/core": "^15.1.0",
     "leaflet": "^1.9.4",
     "leaflet-rotate": "^0.6.2",
+    "polygon-clipping": "^0.15.7",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1"
   },
