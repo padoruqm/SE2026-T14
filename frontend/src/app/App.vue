@@ -9,10 +9,7 @@ import AppLogo from '@/shared/AppLogo.vue'
 startPresence()
 
 // Add the Library link here once that page exists.
-const links = [
-  { to: '/', label: 'Map' },
-  { to: '/upload', label: 'Upload' },
-]
+const links = [{ to: '/', label: 'Map' }]
 </script>
 
 <template>
