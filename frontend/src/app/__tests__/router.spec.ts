@@ -6,22 +6,22 @@ import { createMemoryHistory, useRoute } from 'vue-router'
 import { client } from '@/api/generated/client.gen'
 import { reportUnauthorized } from '@/api/unauthorized'
 import { resetAuth } from '@/features/auth/useAuth'
-import { setUnauthorizedHandler } from '@/shared/http'
+import { apiFetch, setUnauthorizedHandler } from '@/shared/http'
 
 import App from '../App.vue'
 import { createAppRouter } from '../router'
 
-vi.mock('@/features/viewer/checkWebGL', () => ({ checkWebGL: vi.fn<() => boolean>(() => true) }))
-
-// The map page is tested on its own; here it only says where it is.
-vi.mock('@/features/home/MapHome.vue', () => ({
+// The pages themselves are tested on their own; here they only say where they are.
+const page = (name: string) => ({
   default: defineComponent({
     setup() {
       const route = useRoute()
-      return () => h('p', { 'data-page': 'map' }, `map ${route.fullPath}`)
+      return () => h('p', { 'data-page': name }, `${name} ${route.fullPath}`)
     },
   }),
-}))
+})
+vi.mock('@/features/home/MapHome.vue', () => page('map'))
+vi.mock('@/features/editor/EditorPage.vue', () => page('3d'))
 
 const EDITOR = { id: 'usr_1', username: 'erin', role: 'editor' }
 const VIEWER = { id: 'usr_2', username: 'vic', role: 'viewer' }
@@ -92,27 +92,34 @@ describe('app routing', () => {
     expect(wrapper.get('[data-page="map"]').text()).toContain('/?project=prj_1')
   })
 
-  it('renders the viewer placeholder with the dataset id', async () => {
-    stubApi(EDITOR)
-    const { wrapper } = await mountAt('/viewer/abc')
+  it('opens the 3D view of a site', async () => {
+    stubApi(VIEWER)
+    const { router, wrapper } = await mountAt('/projects/prj_1/sites/site_1')
 
-    expect(wrapper.text()).toContain('Viewer')
-    expect(wrapper.text()).toContain('abc')
+    expect(router.currentRoute.value.name).toBe('site-editor')
+    expect(router.currentRoute.value.params).toEqual({ id: 'prj_1', siteId: 'site_1' })
+    expect(wrapper.find('[data-page="3d"]').exists()).toBe(true)
   })
 
-  it('requests the metadata of the dataset shown in the viewer', async () => {
-    const fetchMock = stubApi(EDITOR)
-
-    const { wrapper } = await mountAt('/viewer/abc')
-
-    expect(wrapper.text()).toContain('Loading point cloud')
-    const paths = fetchMock.mock.calls.map(([input]) => pathOf(input as RequestInfo))
-    expect(paths).toContain('/api/pointcloud/abc')
+  it('sends the old pages to the map with the matching focus', async () => {
+    stubApi(EDITOR)
+    const cases: [string, string][] = [
+      ['/projects', '/'],
+      ['/upload', '/?tab=inspect'],
+      ['/projects/prj_1/map', '/?project=prj_1'],
+      ['/viewer/abc', '/'],
+    ]
+    const reached: [string, string][] = []
+    for (const [from] of cases) {
+      const { router } = await mountAt(from)
+      reached.push([from, router.currentRoute.value.fullPath])
+    }
+    expect(reached).toEqual(cases)
   })
 
-  it('shows the app name, the user and a main navigation with the map and upload links', async () => {
+  it('shows the app name, the user and a main navigation with the map link', async () => {
     stubApi(EDITOR)
-    const { wrapper } = await mountAt('/upload')
+    const { wrapper } = await mountAt('/')
 
     const header = wrapper.get('header')
     expect(header.text()).toContain('Point Cloud Explorer')
@@ -122,14 +129,12 @@ describe('app routing', () => {
     const nav = wrapper.get('nav[aria-label="Main"]')
     expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
       ['Map', '/'],
-      ['Upload', '/upload'],
     ])
-    expect(wrapper.get('main').text()).toContain('Upload point cloud')
   })
 
   it('labels a viewer as a viewer', async () => {
     stubApi(VIEWER)
-    const { wrapper } = await mountAt('/upload')
+    const { wrapper } = await mountAt('/')
 
     expect(wrapper.get('header').text()).toContain('viewer')
   })
@@ -138,26 +143,26 @@ describe('app routing', () => {
 describe('auth guard', () => {
   it('sends a signed-out visitor to the login page and remembers the target', async () => {
     stubApi(null)
-    const { router, wrapper } = await mountAt('/viewer/abc?x=1')
+    const { router, wrapper } = await mountAt('/?project=prj_1&focus=site:site_1')
 
     expect(router.currentRoute.value.name).toBe('login')
-    expect(router.currentRoute.value.query.next).toBe('/viewer/abc?x=1')
+    expect(router.currentRoute.value.query.next).toBe('/?project=prj_1&focus=site:site_1')
     expect(wrapper.text()).toContain('Sign in')
   })
 
-  it('protects the upload page too', async () => {
+  it('protects the 3D view too', async () => {
     stubApi(null)
-    const { router } = await mountAt('/upload')
+    const { router } = await mountAt('/projects/prj_1/sites/site_1')
 
     expect(router.currentRoute.value.name).toBe('login')
-    expect(router.currentRoute.value.query.next).toBe('/upload')
+    expect(router.currentRoute.value.query.next).toBe('/projects/prj_1/sites/site_1')
   })
 
   it('keeps a signed-in user away from the login page', async () => {
     stubApi(EDITOR)
-    const { router } = await mountAt('/login?next=/viewer/abc')
+    const { router } = await mountAt('/login?next=/projects/prj_1/sites/site_1')
 
-    expect(router.currentRoute.value.fullPath).toBe('/viewer/abc')
+    expect(router.currentRoute.value.fullPath).toBe('/projects/prj_1/sites/site_1')
   })
 
   it('ignores a next target that leaves the site', async () => {
@@ -176,15 +181,15 @@ describe('auth guard', () => {
           : new Response(null, { status: 500 }),
       ),
     )
-    const { router } = await mountAt('/viewer/abc')
-    expect(router.currentRoute.value.name).toBe('viewer')
+    const { router } = await mountAt('/projects/prj_1/sites/site_1')
+    expect(router.currentRoute.value.name).toBe('site-editor')
 
     expired = true
-    await router.push('/viewer/def')
+    await apiFetch('/api/projects').catch(() => {})
     await flushPromises()
 
     expect(router.currentRoute.value.name).toBe('login')
-    expect(router.currentRoute.value.query.next).toBe('/viewer/def')
+    expect(router.currentRoute.value.query.next).toBe('/projects/prj_1/sites/site_1')
     expect(router.currentRoute.value.query.ended).toBe('1')
   })
 })
