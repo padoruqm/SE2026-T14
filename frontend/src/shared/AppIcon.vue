@@ -21,6 +21,10 @@ export type IconName =
   | 'folder'
   | 'grid'
   | 'trash'
+  | 'up'
+  | 'down'
+  | 'grip'
+  | 'more'
 
 defineProps<{ name: IconName; size?: number }>()
 
@@ -47,6 +51,10 @@ const PATHS: Record<IconName, string> = {
   folder: 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Z',
   grid: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6',
+  up: 'M12 19V5M5 12l7-7 7 7',
+  down: 'M12 5v14M19 12l-7 7-7-7',
+  grip: 'M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
 }
 </script>
 

@@ -14,7 +14,7 @@ from app.services import projects as service
 from app.services import sites as sites_service
 from app.services.auth import User
 from app.services.datasets import DatasetService
-from app.services.projects import Lock, Project
+from app.services.projects import Lock, Project, ProjectStats, Thumbnail
 
 router = APIRouter(prefix="/api")
 
@@ -45,6 +45,76 @@ class LayerResponse(BaseModel):
     )
 
 
+Ring = list[list[float]]
+
+
+class SiteStatusCounts(BaseModel):
+    empty: int
+    building: int
+    ready: int
+    stale: int
+    failed: int
+
+
+class ProjectStatsResponse(BaseModel):
+    pointCount: int = Field(description="Points in all tiles of all layers")
+    areaKm2: float = Field(
+        description="Area of the default layer (the largest survey; others overlap it)"
+    )
+    siteStatusCounts: SiteStatusCounts
+    exportCount: int = Field(description="Exports not hidden (also for editors)")
+    latestExportAt: str | None
+    annotationCount: int
+    lastActivityAt: str = Field(
+        description="Latest of the project update, tile uploads, site changes, "
+        "exports and annotation changes"
+    )
+
+    @classmethod
+    def from_stats(cls, stats: ProjectStats) -> ProjectStatsResponse:
+        return cls(
+            pointCount=stats.point_count,
+            areaKm2=stats.area_km2,
+            siteStatusCounts=SiteStatusCounts(**stats.site_status_counts),
+            exportCount=stats.export_count,
+            latestExportAt=stats.latest_export_at,
+            annotationCount=stats.annotation_count,
+            lastActivityAt=stats.last_activity_at or "",
+        )
+
+
+class ThumbnailTileResponse(BaseModel):
+    ring: Ring = Field(description="Closed WGS84 ring [[lon, lat], ...]")
+    inDefaultLayer: bool
+
+
+class ThumbnailSiteResponse(BaseModel):
+    ring: Ring = Field(description="Closed WGS84 ring [[lon, lat], ...]")
+    status: Literal["empty", "building", "ready", "stale", "failed"]
+
+
+class ThumbnailResponse(BaseModel):
+    bounds: list[float] | None = Field(
+        description="[west, south, east, north] of tiles and sites; null when empty",
+    )
+    tiles: list[ThumbnailTileResponse]
+    sites: list[ThumbnailSiteResponse]
+
+    @classmethod
+    def from_thumbnail(cls, thumbnail: Thumbnail) -> ThumbnailResponse:
+        return cls(
+            bounds=thumbnail.bounds,
+            tiles=[
+                ThumbnailTileResponse(ring=t.ring, inDefaultLayer=t.in_default_layer)
+                for t in thumbnail.tiles
+            ],
+            sites=[
+                ThumbnailSiteResponse(ring=s.ring, status=s.status)  # type: ignore[arg-type]
+                for s in thumbnail.sites
+            ],
+        )
+
+
 class ProjectResponse(BaseModel):
     id: str
     name: str
@@ -52,11 +122,17 @@ class ProjectResponse(BaseModel):
     status: ProjectStatus
     tileCount: int
     siteCount: int
+    createdAt: str
     updatedAt: str
     createdBy: str = Field(description="Username of the creator")
     lock: LockResponse | None
     layers: list[LayerResponse]
     defaultLayerId: str | None
+    stats: ProjectStatsResponse
+    thumbnail: ThumbnailResponse
+    color: str | None = Field(default=None, description="#rrggbb on the map; null: palette")
+    sortOrder: int | None = None
+    note: str | None = None
 
     @classmethod
     def from_project(cls, project: Project) -> ProjectResponse:
@@ -67,6 +143,7 @@ class ProjectResponse(BaseModel):
             status=project.status,  # type: ignore[arg-type]
             tileCount=project.tile_count,
             siteCount=project.site_count,
+            createdAt=project.created_at,
             updatedAt=project.updated_at,
             createdBy=project.created_by,
             lock=LockResponse.from_lock(project.lock) if project.lock else None,
@@ -83,6 +160,11 @@ class ProjectResponse(BaseModel):
                 for layer in project.layers
             ],
             defaultLayerId=project.default_layer_id,
+            stats=ProjectStatsResponse.from_stats(project.stats),
+            thumbnail=ThumbnailResponse.from_thumbnail(project.thumbnail),
+            color=project.color,
+            sortOrder=project.sort_order,
+            note=project.note,
         )
 
 
@@ -92,11 +174,24 @@ class ProjectCreate(BaseModel):
     name: ProjectName
 
 
+class ProjectAppearance(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    color: Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")] | None
+
+
+class ProjectOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] = Field(max_length=1000)
+
+
 class ProjectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: ProjectName | None = None
     status: ProjectStatus | None = None
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] | None = None
 
 
 _READ_ERRORS: dict[int | str, dict[str, Any]] = {
@@ -142,6 +237,38 @@ def create_project(
     return ProjectResponse.from_project(service.create_project(db, body.name, user, clock()))
 
 
+@router.put(
+    "/projects/order",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={k: v for k, v in _WRITE_ERRORS.items() if k not in (404, 409)},
+)
+def order_projects(
+    body: ProjectOrder,
+    user: User = Depends(require_editor),
+    db: sqlite3.Connection = Depends(get_db),
+) -> Response:
+    """The shared order of the projects list (cosmetic: editors, no lock)."""
+    service.set_order(db, body.ids)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/projects/{project_id}/appearance",
+    response_model=ProjectResponse,
+    responses={k: v for k, v in _WRITE_ERRORS.items() if k != 409},
+)
+def set_project_appearance(
+    project_id: str,
+    body: ProjectAppearance,
+    user: User = Depends(require_editor),
+    db: sqlite3.Connection = Depends(get_db),
+    clock: Clock = Depends(get_clock),
+) -> ProjectResponse:
+    """The project's colour on the map (cosmetic: editors, no lock)."""
+    return ProjectResponse.from_project(service.set_color(db, project_id, body.color, clock()))
+
+
 @router.get("/projects/{project_id}", response_model=ProjectResponse, responses=_READ_ERRORS)
 def get_project(
     project_id: str,
@@ -164,7 +291,7 @@ def update_project(
     clock: Clock = Depends(get_clock),
 ) -> ProjectResponse:
     return ProjectResponse.from_project(
-        service.update_project(db, project_id, clock(), body.name, body.status)
+        service.update_project(db, project_id, clock(), body.name, body.status, body.note)
     )
 
 

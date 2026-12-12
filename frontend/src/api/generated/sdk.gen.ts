@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
+import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListPresenceData, ListPresenceErrors, ListPresenceResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, OrderProjectsData, OrderProjectsErrors, OrderProjectsResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, ReportPresenceData, ReportPresenceErrors, ReportPresenceResponses, SetProjectAppearanceData, SetProjectAppearanceErrors, SetProjectAppearanceResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -72,6 +72,44 @@ export const changePassword = <ThrowOnError extends boolean = false>(options: Op
             type: 'apiKey'
         }],
     url: '/api/auth/password',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Order Projects
+ *
+ * The shared order of the projects list (cosmetic: editors, no lock).
+ */
+export const orderProjects = <ThrowOnError extends boolean = false>(options: Options<OrderProjectsData, ThrowOnError>): RequestResult<OrderProjectsResponses, OrderProjectsErrors, ThrowOnError> => (options.client ?? client).put<OrderProjectsResponses, OrderProjectsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/order',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Set Project Appearance
+ *
+ * The project's colour on the map (cosmetic: editors, no lock).
+ */
+export const setProjectAppearance = <ThrowOnError extends boolean = false>(options: Options<SetProjectAppearanceData, ThrowOnError>): RequestResult<SetProjectAppearanceResponses, SetProjectAppearanceErrors, ThrowOnError> => (options.client ?? client).put<SetProjectAppearanceResponses, SetProjectAppearanceErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{project_id}/appearance',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -599,6 +637,36 @@ export const inspectFiles = <ThrowOnError extends boolean = false>(options: Opti
             type: 'apiKey'
         }],
     url: '/api/inspect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List Presence
+ */
+export const listPresence = <ThrowOnError extends boolean = false>(options?: Options<ListPresenceData, ThrowOnError>): RequestResult<ListPresenceResponses, ListPresenceErrors, ThrowOnError> => (options?.client ?? client).get<ListPresenceResponses, ListPresenceErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/presence',
+    ...options
+});
+
+/**
+ * Report Presence
+ */
+export const reportPresence = <ThrowOnError extends boolean = false>(options: Options<ReportPresenceData, ThrowOnError>): RequestResult<ReportPresenceResponses, ReportPresenceErrors, ThrowOnError> => (options.client ?? client).post<ReportPresenceResponses, ReportPresenceErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/presence',
     ...options,
     headers: {
         'Content-Type': 'application/json',

@@ -45,6 +45,7 @@ class Site:
     created_by: str
     created_at: str
     updated_at: str
+    note: str | None = None
 
 
 _SELECT = (
@@ -72,6 +73,7 @@ def _site(row: sqlite3.Row) -> Site:
         created_by=row["created_by_name"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
+        note=row["note"] if "note" in row.keys() else None,
     )
 
 
@@ -223,8 +225,9 @@ def update_site(
     name: str | None = None,
     polygon: Sequence[Sequence[float]] | None = None,
     recipe: dict[str, Any] | None = None,
+    note: str | None = None,
 ) -> Site:
-    """Rename, move or change the recipe of a site. A new polygon or recipe makes
+    """Rename, move, annotate (`note`, "" clears it) or change the recipe of a site. A new polygon or recipe makes
     a site with a dataset `stale` (the old dataset stays viewable) and one
     without a dataset `empty`; a site that is building stays `building`, and
     the build marks it stale when it finishes."""
@@ -240,6 +243,8 @@ def update_site(
             changes["polygon_crs"] = json.dumps(ring_crs)
     if recipe is not None and recipe != site.recipe:
         changes["recipe"] = json.dumps(recipe)
+    if note is not None and (note or None) != site.note:
+        changes["note"] = note or None
     if not changes:
         return site
     if site.status != "building" and ("recipe" in changes or "polygon_crs" in changes):
