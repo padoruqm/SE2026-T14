@@ -2047,7 +2047,14 @@ components:
           anyOf:
           - $ref: '#/components/schemas/Editing'
           - type: 'null'
-          description: The project whose editing lock the person holds
+          description: The project whose editing lock the person took last (see editingProjects)
+        editingProjects:
+          items:
+            $ref: '#/components/schemas/Editing'
+          type: array
+          title: Editingprojects
+          description: Every project whose editing lock the person holds, the latest taken
+            first
       type: object
       required:
       - username

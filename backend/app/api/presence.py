@@ -50,7 +50,13 @@ class Person(BaseModel):
     online: bool
     lastSeenAt: str | None
     place: Place | None = Field(description="Where the person is, while online")
-    editing: Editing | None = Field(description="The project whose editing lock the person holds")
+    editing: Editing | None = Field(
+        description="The project whose editing lock the person took last (see editingProjects)"
+    )
+    editingProjects: list[Editing] = Field(
+        default_factory=list,
+        description="Every project whose editing lock the person holds, the latest taken first",
+    )
 
 
 def _places(request: Request) -> dict[str, tuple[PresenceReport, str]]:
@@ -86,14 +92,19 @@ def list_presence(
     places = _places(request)
     projects = {row["id"]: row["name"] for row in db.execute("SELECT id, name FROM projects")}
     sites = {row["id"]: row["name"] for row in db.execute("SELECT id, name FROM sites")}
-    locks = {
-        row["user_id"]: row
-        for row in db.execute(
-            "SELECT l.user_id, l.project_id, l.acquired_at, p.name FROM project_locks l "
-            "JOIN projects p ON p.id = l.project_id WHERE l.expires_at > ?",
-            (to_iso(now),),
+    # A person can hold the locks of several projects (one per project, not per person).
+    locks: dict[str, list[Editing]] = {}
+    for lock in db.execute(
+        "SELECT l.user_id, l.project_id, l.acquired_at, p.name FROM project_locks l "
+        "JOIN projects p ON p.id = l.project_id WHERE l.expires_at > ? "
+        "ORDER BY l.acquired_at DESC, p.name, l.project_id",
+        (to_iso(now),),
+    ):
+        locks.setdefault(lock["user_id"], []).append(
+            Editing(
+                projectId=lock["project_id"], projectName=lock["name"], since=lock["acquired_at"]
+            )
         )
-    }
     people: list[Person] = []
     for row in db.execute(
         "SELECT id, username, role, last_seen_at FROM users WHERE password_hash != '!' "
@@ -112,7 +123,7 @@ def list_presence(
                 siteId=report.siteId if report.siteId in sites else None,
                 siteName=sites.get(report.siteId or ""),
             )
-        lock = locks.get(row["id"])
+        editing = locks.get(row["id"], [])
         people.append(
             Person(
                 username=row["username"],
@@ -120,13 +131,8 @@ def list_presence(
                 online=online,
                 lastSeenAt=seen,
                 place=place,
-                editing=Editing(
-                    projectId=lock["project_id"],
-                    projectName=lock["name"],
-                    since=lock["acquired_at"],
-                )
-                if lock
-                else None,
+                editing=editing[0] if editing else None,
+                editingProjects=editing,
             )
         )
     return people

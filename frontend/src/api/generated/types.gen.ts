@@ -479,9 +479,15 @@ export type Person = {
      */
     place: Place | null;
     /**
-     * The project whose editing lock the person holds
+     * The project whose editing lock the person took last (see editingProjects)
      */
     editing: Editing | null;
+    /**
+     * Editingprojects
+     *
+     * Every project whose editing lock the person holds, the latest taken first
+     */
+    editingProjects?: Array<Editing>;
 };
 
 /**
