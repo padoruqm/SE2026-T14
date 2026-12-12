@@ -12,13 +12,28 @@ export interface Place {
   siteName: string | null
 }
 
+export interface Editing {
+  projectId: string
+  projectName: string
+  since: string
+}
+
 export interface Person {
   username: string
   role: 'admin' | 'editor' | 'viewer'
   online: boolean
   lastSeenAt: string | null
   place: Place | null
-  editing: { projectId: string; projectName: string; since: string } | null
+  /** The lock taken last; `editingProjects` has every lock the person holds. */
+  editing: Editing | null
+  editingProjects?: Editing[]
+}
+
+/** The person's lock of this project, if they hold it (one person can hold several). */
+export function editingIn(person: Person, projectId: string | null | undefined): Editing | null {
+  if (!projectId) return null
+  const all = person.editingProjects ?? (person.editing ? [person.editing] : [])
+  return all.find((lock) => lock.projectId === projectId) ?? null
 }
 
 const REPORT_MS = 20_000
@@ -89,7 +104,7 @@ export function usePeople() {
       (person) =>
         person.online &&
         projectId &&
-        (person.place?.projectId === projectId || person.editing?.projectId === projectId),
+        (person.place?.projectId === projectId || !!editingIn(person, projectId)),
     )
   return { people, others, inProject, refresh }
 }
@@ -120,6 +135,7 @@ export function doing(person: Person): string {
         : place?.view === 'map'
           ? 'on the map'
           : 'online'
-  if (person.editing) return `Editing ${person.editing.projectName} · ${where}`
+  const locks = person.editingProjects ?? (person.editing ? [person.editing] : [])
+  if (locks.length) return `Editing ${locks.map((lock) => lock.projectName).join(', ')} · ${where}`
   return where === 'online' ? 'Online' : `Looking ${where}`
 }

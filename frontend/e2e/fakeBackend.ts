@@ -105,6 +105,9 @@ export async function fakeBackend(
                 editing: locks.has(PROJECT_ID)
                   ? { projectId: PROJECT_ID, since: '2026-12-02T10:00:00Z' }
                   : null,
+                editingProjects: locks.has(PROJECT_ID)
+                  ? [{ projectId: PROJECT_ID, since: '2026-12-02T10:00:00Z' }]
+                  : [],
               },
             ])
           : route.fulfill({ status: 204 })
