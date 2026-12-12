@@ -7,6 +7,7 @@ from app.api.datasets import router as datasets_router
 from app.api.deps import current_user
 from app.api.inspect import router as inspect_router
 from app.api.jobs import router as jobs_router
+from app.api.presence import router as presence_router
 from app.api.projects import router as projects_router
 from app.api.sites import router as sites_router
 from app.api.tiles import router as tiles_router
@@ -104,6 +105,7 @@ def create_app(
     app.include_router(auth_router)
     app.include_router(projects_router, dependencies=protected)
     app.include_router(inspect_router, dependencies=protected)
+    app.include_router(presence_router, dependencies=protected)
     app.include_router(tiles_router, dependencies=protected)
     app.include_router(sites_router, dependencies=protected)
     app.include_router(datasets_router, dependencies=protected)

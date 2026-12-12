@@ -21,7 +21,7 @@ class MigrationsTest(unittest.TestCase):
         (self.migrations / name).write_text(sql, encoding="utf-8")
 
     def test_the_foundation_migration_creates_the_spec_tables(self) -> None:
-        self.assertEqual([1, 2, 3], migrate(self.db_path))
+        self.assertEqual([1, 2, 3, 8, 9], migrate(self.db_path))
 
         db = connect(self.db_path)
         self.addCleanup(db.close)
@@ -30,11 +30,23 @@ class MigrationsTest(unittest.TestCase):
             for table in ("users", "sessions", "projects", "project_locks", "tiles", "sites")
         }
         self.assertEqual(
-            ["id", "username", "password_hash", "role", "created_at"], columns["users"]
+            ["id", "username", "password_hash", "role", "created_at", "last_seen_at"],
+            columns["users"],
         )
         self.assertEqual(["token_hash", "user_id", "created_at", "expires_at"], columns["sessions"])
         self.assertEqual(
-            ["id", "name", "crs", "status", "created_by", "created_at", "updated_at"],
+            [
+                "id",
+                "name",
+                "crs",
+                "status",
+                "created_by",
+                "created_at",
+                "updated_at",
+                "color",
+                "sort_order",
+                "note",
+            ],
             columns["projects"],
         )
         self.assertEqual(
@@ -85,6 +97,7 @@ class MigrationsTest(unittest.TestCase):
                 "created_by",
                 "created_at",
                 "updated_at",
+                "note",
             ],
             columns["sites"],
         )
@@ -95,12 +108,20 @@ class MigrationsTest(unittest.TestCase):
         self.addCleanup(db.close)
 
         with self.assertRaises(sqlite3.IntegrityError):
-            db.execute("INSERT INTO users VALUES ('u', 'x', 'h', 'admin', 't')")
-        db.execute("INSERT INTO users VALUES ('u', 'x', 'h', 'editor', 't')")
+            db.execute(
+                "INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('u', 'x', 'h', 'admin', 't')"
+            )
+        db.execute(
+            "INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('u', 'x', 'h', 'editor', 't')"
+        )
         with self.assertRaises(sqlite3.IntegrityError):
-            db.execute("INSERT INTO projects VALUES ('p', 'n', NULL, 'gone', 'u', 't', 't')")
+            db.execute(
+                "INSERT INTO projects (id, name, crs, status, created_by, created_at, updated_at) VALUES ('p', 'n', NULL, 'gone', 'u', 't', 't')"
+            )
         with self.assertRaises(sqlite3.IntegrityError):
-            db.execute("INSERT INTO projects VALUES ('p', 'n', NULL, 'draft', 'nobody', 't', 't')")
+            db.execute(
+                "INSERT INTO projects (id, name, crs, status, created_by, created_at, updated_at) VALUES ('p', 'n', NULL, 'draft', 'nobody', 't', 't')"
+            )
 
     def test_running_again_applies_nothing(self) -> None:
         migrate(self.db_path)
@@ -110,7 +131,16 @@ class MigrationsTest(unittest.TestCase):
         db = connect(self.db_path)
         self.addCleanup(db.close)
         rows = db.execute("SELECT version, name FROM schema_migrations").fetchall()
-        self.assertEqual([(1, "foundation"), (2, "tiles"), (3, "sites")], [tuple(r) for r in rows])
+        self.assertEqual(
+            [
+                (1, "foundation"),
+                (2, "tiles"),
+                (3, "sites"),
+                (8, "project_appearance"),
+                (9, "notes_presence"),
+            ],
+            [tuple(r) for r in rows],
+        )
 
     def test_files_are_applied_in_numeric_order_and_each_only_once(self) -> None:
         self._write("0002_second.sql", "INSERT INTO log VALUES ('second');")
@@ -177,7 +207,9 @@ class MigrationsTest(unittest.TestCase):
 
         with self.assertRaises(RuntimeError):
             with transaction(db):
-                db.execute("INSERT INTO users VALUES ('u', 'x', 'h', 'editor', 't')")
+                db.execute(
+                    "INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('u', 'x', 'h', 'editor', 't')"
+                )
                 raise RuntimeError("boom")
 
         self.assertEqual(0, db.execute("SELECT COUNT(*) FROM users").fetchone()[0])

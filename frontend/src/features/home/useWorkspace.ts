@@ -49,8 +49,10 @@ export function useWorkspace() {
     loading.value = true
     try {
       const list = await listProjects()
-      // Stable colours: by id, not by the list's sort.
-      const order = [...list].sort((a, b) => a.id.localeCompare(b.id))
+      // Stable colours: by creation order, not by the list's sort.
+      const order = [...list].sort((a, b) =>
+        (a.createdAt ?? a.id).localeCompare(b.createdAt ?? b.id),
+      )
       projects.value = await Promise.all(
         list.map(async (project) => {
           const collection = await mapApi
@@ -59,7 +61,7 @@ export function useWorkspace() {
           const index = order.findIndex((p) => p.id === project.id)
           return {
             project,
-            color: PROJECT_COLORS[index % PROJECT_COLORS.length]!,
+            color: project.color ?? PROJECT_COLORS[index % PROJECT_COLORS.length]!,
             features: collection.features,
           }
         }),
@@ -85,6 +87,15 @@ export function useWorkspace() {
     for (const p of projects.value) setVisible(p.project.id, alone || p.project.id === id)
   }
 
+  /** Move a project in the list now; the caller saves the order. */
+  function move(from: number, to: number): void {
+    const list = [...projects.value]
+    const [item] = list.splice(from, 1)
+    if (!item) return
+    list.splice(Math.max(0, Math.min(list.length, to)), 0, item)
+    projects.value = list
+  }
+
   const find = (id: string | null) => projects.value.find((p) => p.project.id === id) ?? null
 
   return {
@@ -97,6 +108,7 @@ export function useWorkspace() {
     setVisible,
     solo,
     find,
+    move,
   }
 }
 

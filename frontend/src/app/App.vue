@@ -2,7 +2,11 @@
 import { RouterLink, RouterView } from 'vue-router'
 
 import { UserMenu } from '@/features/auth'
+import PeopleMenu from '@/features/people/PeopleMenu.vue'
+import { startPresence } from '@/features/people/usePresence'
 import AppLogo from '@/shared/AppLogo.vue'
+
+startPresence()
 
 // Add the Library link here once that page exists.
 const links = [
@@ -24,6 +28,7 @@ const links = [
         </RouterLink>
       </nav>
       <div class="app-bar-end">
+        <PeopleMenu />
         <UserMenu />
       </div>
     </header>
