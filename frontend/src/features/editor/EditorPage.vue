@@ -145,10 +145,22 @@ watch(
 // The recipe panels save after a short pause; the build must see the last edit.
 const recipeStore = useRecipe(() => props.siteId)
 
+// Why the last Build press did not start a build (the recipe edit could not be saved).
+const buildBlocked = ref<string | null>(null)
+watch(
+  () => props.siteId,
+  () => (buildBlocked.value = null),
+)
+
 async function startBuild(): Promise<void> {
   const current = site.value
   if (!current || readonly.value) return
-  await recipeStore.flush()
+  buildBlocked.value = null
+  // A build reads the saved recipe: an edit that could not be saved must not be skipped.
+  if (!(await recipeStore.flush())) {
+    buildBlocked.value = `Build not started: ${recipeStore.error.value ?? 'the recipe could not be saved.'}`
+    return
+  }
   void builds.start(current.id)
 }
 
@@ -716,6 +728,9 @@ const unavailableMessage = computed(() => {
                 <AppIcon name="help" /> Keys
               </button>
             </div>
+            <p v-if="buildBlocked" class="error-text" role="alert" data-testid="build-blocked">
+              {{ buildBlocked }}
+            </p>
             <p
               v-if="sizeNote && auth.isEditor.value && site.datasetId"
               class="size-note"

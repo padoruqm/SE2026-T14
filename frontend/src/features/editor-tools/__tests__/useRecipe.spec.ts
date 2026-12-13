@@ -165,7 +165,42 @@ describe('createRecipeStore', () => {
     const store = createRecipeStore('site_1', { api })
     await vi.advanceTimersByTimeAsync(0)
     store.update((recipe) => removeOp(recipe, 0))
-    await store.flush()
+    expect(await store.flush()).toBe(true)
+    expect(api.save).toHaveBeenCalledTimes(1)
+    expect(await store.flush()).toBe(true)
+  })
+
+  it('flush says when the edit it sends could not be saved', async () => {
+    const api = makeApi({
+      save: vi.fn<RecipeApi['save']>(() =>
+        Promise.reject(new ApiError(503, 'UNAVAILABLE', 'Down')),
+      ),
+    })
+    const store = createRecipeStore('site_1', { api })
+    await vi.advanceTimersByTimeAsync(0)
+    store.update((recipe) => removeOp(recipe, 0))
+
+    expect(await store.flush()).toBe(false)
+    expect(store.saveState.value).toBe('error')
+    expect(store.recipe.value).toEqual(stored)
+  })
+
+  it('flush says when a save already on its way fails', async () => {
+    let fail: () => void = () => {}
+    const api = makeApi({
+      save: vi.fn<RecipeApi['save']>(
+        () => new Promise((_resolve, reject) => (fail = () => reject(new Error('Network down')))),
+      ),
+    })
+    const store = createRecipeStore('site_1', { api })
+    await vi.advanceTimersByTimeAsync(0)
+    store.update((recipe) => removeOp(recipe, 0))
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    expect(api.save).toHaveBeenCalledTimes(1)
+
+    const flushed = store.flush()
+    fail()
+    expect(await flushed).toBe(false)
     expect(api.save).toHaveBeenCalledTimes(1)
   })
 

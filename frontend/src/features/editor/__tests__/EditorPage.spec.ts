@@ -86,6 +86,7 @@ let sites: Site[]
 let estimate: Record<string, unknown> = { level: 'ok' }
 let buildPolls = 0
 let patches: unknown[] = []
+let patchFails = false
 
 function api(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
@@ -125,6 +126,14 @@ function api(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     )
   }
   const siteMatch = /^\/api\/sites\/([^/]+)$/.exec(path)
+  if (siteMatch && init?.method === 'PATCH' && patchFails) {
+    return Promise.resolve(
+      Response.json(
+        { error: { code: 'INTERNAL_ERROR', message: 'Server error', requestId: 'r', details: {} } },
+        { status: 500 },
+      ),
+    )
+  }
   if (siteMatch && init?.method === 'PATCH') {
     const body = JSON.parse(String(init.body)) as { recipe: Site['recipe'] }
     sites = sites.map((item) =>
@@ -166,6 +175,7 @@ beforeEach(() => {
   useSiteViews().clear()
   buildPolls = 0
   patches = []
+  patchFails = false
   sites = [
     site('site_a', 'ready', 'pc_a'),
     site('site_b', 'stale', 'pc_b'),
@@ -263,6 +273,46 @@ describe('EditorPage', () => {
       recipe: { version: 1, ops: [{ type: 'classFilter', keep: [2, 9], excludeOverlap: true }] },
     })
     expect(wrapper.get('.stale-banner').text()).toContain('Rebuild to apply it')
+    scope.stop()
+  })
+
+  it('does not start a build when the pending recipe edit cannot be saved', async () => {
+    patchFails = true
+    const wrapper = await mountPage('site_c')
+    const scope = effectScope()
+    const recipe = scope.run(() => useRecipe('site_c'))!
+    await vi.waitFor(() => expect(recipe.loaded.value).toBe(true))
+    recipe.update(() => ({
+      version: 1,
+      ops: [{ type: 'classFilter', keep: [2], excludeOverlap: false }],
+    }))
+
+    // Build right away: the edit is still waiting for its save.
+    await wrapper.get('[data-state="empty"] button').trigger('click')
+    await flushPromises()
+
+    const calls = fetchMock.mock.calls.map(
+      ([input, init]) => `${init?.method ?? 'GET'} ${String(input)}`,
+    )
+    expect(
+      calls.some((call) => call.startsWith('PATCH') && call.endsWith('/api/sites/site_c')),
+    ).toBe(true)
+    expect(calls.some((call) => call.endsWith('/api/sites/site_c/build'))).toBe(false)
+    expect(wrapper.get('[data-testid="build-blocked"]').text()).toContain('Build not started')
+    expect(wrapper.find('[data-state="building"]').exists()).toBe(false)
+
+    // Once the server takes the edit, Build goes ahead.
+    patchFails = false
+    recipe.update(() => ({
+      version: 1,
+      ops: [{ type: 'classFilter', keep: [2], excludeOverlap: false }],
+    }))
+    await wrapper.get('[data-state="empty"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="build-blocked"]').exists()).toBe(false)
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).endsWith('/api/sites/site_c/build')),
+    ).toBe(true)
     scope.stop()
   })
 

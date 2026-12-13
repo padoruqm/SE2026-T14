@@ -62,8 +62,11 @@ export interface RecipeStore {
   error: Readonly<Ref<string | null>>
   /** Replace the recipe with what `change` returns. Returns false when the result is not valid. */
   update(change: (recipe: Recipe) => Recipe): boolean
-  /** Send pending edits now. */
-  flush(): Promise<void>
+  /**
+   * Send pending edits now. Resolves false when a save made by this call failed (the store
+   * then shows the last saved recipe and `error` says why), true otherwise.
+   */
+  flush(): Promise<boolean>
   reload(): Promise<void>
   clearError(): void
   /** Stop timers and ignore any answer still in flight. */
@@ -131,16 +134,24 @@ export function createRecipeStore(siteId: string, options: RecipeStoreOptions = 
     }
   }
 
-  async function flush(): Promise<void> {
+  async function flush(): Promise<boolean> {
     clearTimer()
-    while (inFlight) await inFlight
-    if (!dirty || disposed) return
+    // A save already on its way counts too: the edit it carries may be the one asked for.
+    let waited = false
+    while (inFlight) {
+      waited = true
+      await inFlight
+    }
+    if (waited && saveState.value === 'error') return false
+    if (!dirty || disposed) return true
     inFlight = send().finally(() => {
       inFlight = null
     })
     await inFlight
+    if (saveState.value === 'error') return false
     // Edits made while the request was running.
-    if (dirty && !disposed && saveState.value !== 'error') await flush()
+    if (dirty && !disposed) return flush()
+    return true
   }
 
   async function reload(): Promise<void> {
