@@ -7,6 +7,6 @@ export {
   type Vec3,
 } from './measurement'
 export { distanceUnit, formatLength, type DistanceUnit } from './units'
-export { default as MeasureOverlay } from './MeasureOverlay.vue'
-export { default as MeasurePanel } from './MeasurePanel.vue'
-export { useMeasure } from './useMeasure'
+export { default as MeasureScene } from './MeasureScene.vue'
+export { default as MeasureToolPanel } from './MeasureToolPanel.vue'
+export { useMeasureTool, type MeasureMode, type MeasureTool } from './useMeasureTool'

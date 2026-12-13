@@ -10,6 +10,13 @@ describe('distanceUnit', () => {
     },
   )
 
+  it.each(['EPSG:28356', 'EPSG:7856', 'EPSG:2193', 'EPSG:3405'])(
+    'treats the survey CRS %s (GDA94, GDA2020, NZTM, VN-2000) as metres',
+    (crs) => {
+      expect(distanceUnit(crs)).toEqual({ label: 'm', geographic: false })
+    },
+  )
+
   it.each(['EPSG:4326', 'EPSG:4979', 'EPSG:4269', 'EPSG:4258'])(
     'treats %s as geographic',
     (crs) => {
