@@ -13,11 +13,31 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/editor/EditorPage.vue'),
     props: true,
   },
+  { path: '/admin', name: 'admin', component: () => import('@/features/admin/AdminPage.vue') },
+  // An export's own file in 3D, read-only (orphans too).
+  {
+    path: '/exports/:id',
+    name: 'export-viewer',
+    component: () => import('@/features/exports/ExportViewerPage.vue'),
+    props: true,
+  },
   { path: '/projects', redirect: '/' },
   { path: '/upload', redirect: { path: '/', query: { tab: 'inspect' } } },
   {
     path: '/projects/:id/map',
     redirect: (to) => ({ path: '/', query: { project: to.params.id as string } }),
+  },
+  {
+    path: '/projects/:id/annotations',
+    redirect: (to) => ({
+      path: '/',
+      query: { project: to.params.id as string, tab: 'annotations' },
+    }),
+  },
+  { path: '/exports', redirect: { path: '/', query: { tab: 'exports' } } },
+  {
+    path: '/exports/:id/map',
+    redirect: (to) => ({ path: '/', query: { focus: `export:${to.params.id as string}` } }),
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]

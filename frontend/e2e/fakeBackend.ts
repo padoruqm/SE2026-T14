@@ -12,6 +12,7 @@ const PROJECT = fixture('project')
 const FOOTPRINTS = fixture('footprints')
 const INSPECTION = fixture('inspect')
 const SITES = fixture('sites') as FakeSite[]
+const EXPORTS = fixture('exports') as Record<string, unknown>[]
 const POINTCLOUD = fixture('pointcloud')
 // A tiny 1,600-point octree stands in for the site's build.
 const OCTREE_DIR = 'potree'
@@ -184,6 +185,7 @@ export async function fakeBackend(
         const base = `/api/projects/${known.id}`
         if (pathname === base) return reply(known)
         if (pathname === `${base}/annotations`) return reply([])
+        if (pathname === `${base}/exports`) return reply(EXPORTS)
         if (pathname === `${base}/footprints`) {
           return reply(
             known.id === PROJECT_ID ? footprints() : { type: 'FeatureCollection', features: [] },

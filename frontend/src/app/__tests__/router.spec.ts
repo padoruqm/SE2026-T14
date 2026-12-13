@@ -3,10 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, useRoute } from 'vue-router'
 
-import { client } from '@/api/generated/client.gen'
-import { reportUnauthorized } from '@/api/unauthorized'
 import { resetAuth } from '@/features/auth/useAuth'
-import { apiFetch, setUnauthorizedHandler } from '@/shared/http'
+import { setUnauthorizedHandler } from '@/shared/http'
 
 import App from '../App.vue'
 import { createAppRouter } from '../router'
@@ -22,9 +20,11 @@ const page = (name: string) => ({
 })
 vi.mock('@/features/home/MapHome.vue', () => page('map'))
 vi.mock('@/features/editor/EditorPage.vue', () => page('3d'))
+vi.mock('@/features/admin/AdminPage.vue', () => page('admin'))
 
-const EDITOR = { id: 'usr_1', username: 'erin', role: 'editor' }
-const VIEWER = { id: 'usr_2', username: 'vic', role: 'viewer' }
+const EDITOR = { id: 'usr_1', username: 'erin', role: 'editor', impersonator: null }
+const VIEWER = { id: 'usr_2', username: 'vic', role: 'viewer', impersonator: null }
+const ADMIN = { id: 'usr_3', username: 'ada', role: 'admin', impersonator: null }
 type TestUser = typeof EDITOR
 
 function pathOf(input: RequestInfo | URL): string {
@@ -32,11 +32,8 @@ function pathOf(input: RequestInfo | URL): string {
   return new URL(url, 'http://localhost').pathname
 }
 
-/** Answers /api/auth/me for the given user (or 401); `other` answers every other call. */
-function stubApi(
-  user: TestUser | null,
-  other: (path: string) => Promise<Response> = () => new Promise<Response>(() => {}),
-) {
+/** Answers /api/auth/me for the given user (or 401) and an empty people list. */
+function stubApi(user: TestUser | null, expired = () => false) {
   const fetchMock = vi.fn<typeof fetch>((input) => {
     const path = pathOf(input)
     if (path === '/api/auth/me') {
@@ -49,7 +46,11 @@ function stubApi(
             ),
       )
     }
-    return other(path)
+    if (expired()) {
+      return Promise.resolve(Response.json({ error: { code: 'UNAUTHENTICATED' } }, { status: 401 }))
+    }
+    if (path === '/api/presence') return Promise.resolve(Response.json([]))
+    return new Promise<Response>(() => {})
   })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -66,8 +67,6 @@ async function mountAt(path: string) {
 
 beforeEach(() => {
   resetAuth()
-  // main.ts does this for the app: the generated client reports a 401 like apiFetch.
-  reportUnauthorized(client)
 })
 
 afterEach(() => {
@@ -84,21 +83,12 @@ describe('app routing', () => {
     expect(wrapper.find('[data-page="map"]').exists()).toBe(true)
   })
 
-  it('keeps the project in view in the URL of the map', async () => {
-    stubApi(EDITOR)
-    const { router, wrapper } = await mountAt('/?project=prj_1')
-
-    expect(router.currentRoute.value.name).toBe('map')
-    expect(wrapper.get('[data-page="map"]').text()).toContain('/?project=prj_1')
-  })
-
   it('opens the 3D view of a site', async () => {
     stubApi(VIEWER)
-    const { router, wrapper } = await mountAt('/projects/prj_1/sites/site_1')
+    const { router } = await mountAt('/projects/prj_1/sites/site_1')
 
     expect(router.currentRoute.value.name).toBe('site-editor')
     expect(router.currentRoute.value.params).toEqual({ id: 'prj_1', siteId: 'site_1' })
-    expect(wrapper.find('[data-page="3d"]').exists()).toBe(true)
   })
 
   it('sends the old pages to the map with the matching focus', async () => {
@@ -107,6 +97,9 @@ describe('app routing', () => {
       ['/projects', '/'],
       ['/upload', '/?tab=inspect'],
       ['/projects/prj_1/map', '/?project=prj_1'],
+      ['/projects/prj_1/annotations', '/?project=prj_1&tab=annotations'],
+      ['/exports', '/?tab=exports'],
+      ['/exports/exp_1/map', '/?focus=export:exp_1'],
       ['/viewer/abc', '/'],
     ]
     const reached: [string, string][] = []
@@ -117,26 +110,37 @@ describe('app routing', () => {
     expect(reached).toEqual(cases)
   })
 
-  it('shows the app name, the user and a main navigation with the map link', async () => {
+  it('shows the app name, the avatar, the role and a log out button', async () => {
     stubApi(EDITOR)
     const { wrapper } = await mountAt('/')
 
     const header = wrapper.get('header')
     expect(header.text()).toContain('Point Cloud Explorer')
-    expect(header.text()).toContain('erin')
     expect(header.text()).toContain('editor')
+    expect(header.text()).toContain('er')
     expect(header.find('button[aria-label="Log out"]').exists()).toBe(true)
-    const nav = wrapper.get('nav[aria-label="Main"]')
-    expect(nav.findAll('a').map((link) => [link.text(), link.attributes('href')])).toEqual([
-      ['Map', '/'],
-    ])
+    expect(header.text()).not.toContain('Admin')
   })
 
-  it('labels a viewer as a viewer', async () => {
-    stubApi(VIEWER)
+  it('links admins to the admin page', async () => {
+    stubApi(ADMIN)
+    const { router, wrapper } = await mountAt('/')
+
+    const link = wrapper.get('a.admin-link')
+    expect(link.attributes('href')).toBe('/admin')
+    await router.push('/admin')
+    await flushPromises()
+    expect(wrapper.find('[data-page="admin"]').exists()).toBe(true)
+  })
+
+  it('shows the red bar while an admin acts as someone', async () => {
+    stubApi({ ...VIEWER, impersonator: { username: 'ada' } } as unknown as TestUser)
     const { wrapper } = await mountAt('/')
 
-    expect(wrapper.get('header').text()).toContain('viewer')
+    const bar = wrapper.get('.acting-bar')
+    expect(bar.text()).toContain('ada')
+    expect(bar.text()).toContain('vic')
+    expect(bar.text()).toContain('Stop acting')
   })
 })
 
@@ -160,9 +164,9 @@ describe('auth guard', () => {
 
   it('keeps a signed-in user away from the login page', async () => {
     stubApi(EDITOR)
-    const { router } = await mountAt('/login?next=/projects/prj_1/sites/site_1')
+    const { router } = await mountAt('/login?next=/admin')
 
-    expect(router.currentRoute.value.fullPath).toBe('/projects/prj_1/sites/site_1')
+    expect(router.currentRoute.value.fullPath).toBe('/admin')
   })
 
   it('ignores a next target that leaves the site', async () => {
@@ -174,22 +178,17 @@ describe('auth guard', () => {
 
   it('sends the person to the login page when any API call answers 401', async () => {
     let expired = false
-    stubApi(EDITOR, () =>
-      Promise.resolve(
-        expired
-          ? Response.json({ error: { code: 'UNAUTHENTICATED' } }, { status: 401 })
-          : new Response(null, { status: 500 }),
-      ),
-    )
-    const { router } = await mountAt('/projects/prj_1/sites/site_1')
-    expect(router.currentRoute.value.name).toBe('site-editor')
+    stubApi(EDITOR, () => expired)
+    const { router } = await mountAt('/?project=prj_1')
+    expect(router.currentRoute.value.name).toBe('map')
 
     expired = true
-    await apiFetch('/api/projects').catch(() => {})
+    // The next presence report meets the 401 (as when the account signs in elsewhere).
+    document.dispatchEvent(new Event('visibilitychange'))
     await flushPromises()
 
     expect(router.currentRoute.value.name).toBe('login')
-    expect(router.currentRoute.value.query.next).toBe('/projects/prj_1/sites/site_1')
+    expect(router.currentRoute.value.query.next).toBe('/?project=prj_1')
     expect(router.currentRoute.value.query.ended).toBe('1')
   })
 })

@@ -11,7 +11,9 @@ import { useAuth } from '@/features/auth/useAuth'
 import { MeasureScene, MeasureToolPanel, useMeasureTool } from '@/features/measure'
 import { getProject, type Project } from '@/features/projects/api'
 import { editingProject } from '@/features/projects/editing'
-import { type ClassVisibility } from '@/features/viewer/classVisibility'
+import { downloadHref, getExport, type ExportRecord } from '@/features/exports/api'
+import { formatClassList } from '@/features/editor-tools/recipe'
+import { showOnly, type ClassVisibility } from '@/features/viewer/classVisibility'
 import LockBanner from '@/features/projects/LockBanner.vue'
 import { useProjectLock } from '@/features/projects/useProjectLock'
 import { colorRamp, nextColorRamp } from '@/features/viewer/colorRamps'
@@ -53,8 +55,9 @@ import { useResizablePanel } from '@/shared/useResizablePanel'
 
 import { describeBuildFailure } from '@/shared/apiErrors'
 
-import type { Site, SizeEstimate } from './api'
+import type { ExportFormat, Site, SizeEstimate } from './api'
 import DisplayPanel from './DisplayPanel.vue'
+import ExportDialog from './ExportDialog.vue'
 import EditorSidePanel, { EDITOR_TABS, type EditorTab } from './EditorSidePanel.vue'
 import HotkeyCheatSheet from './HotkeyCheatSheet.vue'
 import InfoPanel from './InfoPanel.vue'
@@ -62,11 +65,14 @@ import PerfOverlay from './PerfOverlay.vue'
 import ShowClassesPanel from './ShowClassesPanel.vue'
 import StatusChip from './StatusChip.vue'
 import SiteBoxOverlay from './SiteBoxOverlay.vue'
-import { getSiteEstimate } from './api'
+import NoteBox from '@/features/people/NoteBox.vue'
+import { ago, doing, usePeople } from '@/features/people/usePresence'
+import { getSiteEstimate, setSiteNote } from './api'
 import { tabHold, useTabHold } from './tabLock'
 import { bindPointSizeWheel, useHotkeys, type EditorActions, type Hotkey } from './hotkeys'
 import { autoBudgetReason, useSiteViews } from './siteViews'
 import { useSiteBuild } from './useSiteBuild'
+import { useSiteExport } from './useSiteExport'
 import { useSites } from './useSites'
 import CameraPanel from './CameraPanel.vue'
 import CutPanel from '@/features/editor-tools/CutPanel.vue'
@@ -98,8 +104,10 @@ const mapHref = computed(() => ({
   query: { project: props.id, focus: `site:${props.siteId}` },
 }))
 
-// `?focus=annotation:<id>` flies to an annotation.
+// `?focus=annotation:<id>` flies to an annotation; `?focus=export:<id>` shows what an export
+// kept (its classes) and says that the site may have changed since.
 const route = useRoute()
+const focusExport = ref<ExportRecord | null>(null)
 
 const { state: sitesState, sites, error: sitesError, reload, replace } = useSites(() => props.id)
 const site = computed(() => sites.value.find((item) => item.id === props.siteId) ?? null)
@@ -153,22 +161,10 @@ watch(
 // The recipe panels save after a short pause; the build must see the last edit.
 const recipeStore = useRecipe(() => props.siteId)
 
-// Why the last Build press did not start a build (the recipe edit could not be saved).
-const buildBlocked = ref<string | null>(null)
-watch(
-  () => props.siteId,
-  () => (buildBlocked.value = null),
-)
-
 async function startBuild(): Promise<void> {
   const current = site.value
   if (!current || readonly.value) return
-  buildBlocked.value = null
-  // A build reads the saved recipe: an edit that could not be saved must not be skipped.
-  if (!(await recipeStore.flush())) {
-    buildBlocked.value = `Build not started: ${recipeStore.error.value ?? 'the recipe could not be saved.'}`
-    return
-  }
+  await recipeStore.flush()
   void builds.start(current.id)
 }
 
@@ -209,6 +205,38 @@ watch(recipeStore.lastSaved, (saved) => {
     replace(saved as unknown as Site)
   }
 })
+
+const exportsState = useSiteExport()
+const exportEntry = computed(() => exportsState.of(props.siteId))
+const exportOpen = ref(false)
+/** Why Export is off, or null when the site can be exported. */
+const exportBlocked = computed<string | null>(() => {
+  const current = site.value
+  if (!current) return 'Loading the site…'
+  if (building.value) return 'The site is building. Export when it is ready.'
+  switch (current.status) {
+    case 'ready':
+      return null
+    case 'stale':
+      return 'Rebuild first: the recipe changed since the last build.'
+    case 'failed':
+      return 'The last build failed. Rebuild first.'
+    case 'empty':
+      return 'Build the site first.'
+    default:
+      return 'Wait until the build finishes.'
+  }
+})
+
+function openExport(): void {
+  if (exportBlocked.value || readonly.value) return
+  exportsState.reset(props.siteId)
+  exportOpen.value = true
+}
+
+function submitExport(format: ExportFormat, note: string | null): void {
+  void exportsState.start(props.siteId, format, note)
+}
 
 const buildLabel = computed(() => (site.value?.datasetId || failed.value ? 'Rebuild' : 'Build'))
 
@@ -318,7 +346,7 @@ const annotate = useSceneAnnotate(annotationStore)
 let focusDone = ''
 watch(
   () => [route?.query.focus, annotationStore.loaded.value, props.siteId] as const,
-  ([focus]) => {
+  async ([focus]) => {
     const value = typeof focus === 'string' ? focus : ''
     if (!value || focusDone === value + props.siteId) return
     const [kind, id] = value.split(':')
@@ -327,6 +355,17 @@ watch(
       focusDone = value + props.siteId
       panelTab.value = 'annotate'
       annotationStore.select(id, { focus: true })
+    } else if (kind === 'export' && id) {
+      focusDone = value + props.siteId
+      try {
+        const record = await getExport(id)
+        if (record.siteId !== props.siteId) return
+        focusExport.value = record
+        if (record.classesKept)
+          views.update(props.siteId, { classes: showOnly(record.classesKept) })
+      } catch {
+        // The banner is a convenience; the site shows as usual.
+      }
     }
   },
   { immediate: true },
@@ -373,7 +412,6 @@ watch(annotate.adding, (adding) => {
   panelTab.value = 'annotate'
   if (narrow.value) panelOpen.value = false
 })
-
 // A picking tool lives on its tab: leaving the tab ends it and clears its drawing.
 watch(panelTab, (tab) => {
   const picking = handle.value?.picking
@@ -397,6 +435,17 @@ const filterPreview = shallowRef<ClassVisibility | null>(null)
 const shownClassVisibility = computed(() =>
   panelTab.value === 'filter' && filterPreview.value ? filterPreview.value : view.value.classes,
 )
+
+// Who else is in this project, and whether someone else holds its lock.
+const { inProject } = usePeople()
+const othersHere = computed(() => inProject(props.id))
+const otherEditor = computed(
+  () => othersHere.value.find((person) => person.editing?.projectId === props.id) ?? null,
+)
+async function saveSiteNote(note: string): Promise<void> {
+  await setSiteNote(props.siteId, note)
+  await reload()
+}
 
 // View toggles kept per browser: the site's bounding box, the annotation names.
 const showBox = ref(localStorage.getItem('pce.3d.siteBox') === '1')
@@ -727,6 +776,20 @@ const unavailableMessage = computed(() => {
             :held-by="lock.heldBy.value"
             @retry="lock.acquire()"
           />
+          <div v-if="focusExport" class="export-banner" role="status" data-testid="export-banner">
+            <span>
+              Export <strong>{{ focusExport.filename }}</strong> ({{
+                new Date(focusExport.createdAt).toLocaleString()
+              }}): classes
+              {{
+                focusExport.classesKept
+                  ? formatClassList(focusExport.classesKept) || 'none'
+                  : 'all'
+              }}. This is the site as it is now; it may have changed since the export.
+            </span>
+            <a class="button-link small" :href="downloadHref(focusExport)" download>Download</a>
+            <button type="button" class="ghost small" @click="focusExport = null">Dismiss</button>
+          </div>
 
           <header class="aside-head">
             <RouterLink class="button-link back" :to="mapHref" title="This site on the map">
@@ -737,6 +800,31 @@ const unavailableMessage = computed(() => {
               <StatusChip :status="site.status" />
             </div>
             <p v-if="project" class="muted project-name">{{ project.name }}</p>
+            <div v-if="othersHere.length" class="here-now">
+              <span class="muted">Here now:</span>
+              <span
+                v-for="person in othersHere"
+                :key="person.username"
+                class="here-person"
+                :class="{ editing: person.editing?.projectId === id }"
+                :title="doing(person)"
+              >
+                {{ person.username }}
+                <small>{{
+                  person.editing?.projectId === id
+                    ? 'editing'
+                    : person.place?.siteId === siteId
+                      ? 'this site'
+                      : person.role
+                }}</small>
+              </span>
+            </div>
+            <p v-if="otherEditor && !editing" class="other-editing" role="status">
+              <strong>{{ otherEditor.username }}</strong> is editing this project ({{
+                ago(otherEditor.editing!.since)
+              }}). Their changes show after they rebuild; wait for Done editing before changing
+              anything.
+            </p>
             <nav v-if="sites.length > 1" class="site-list" aria-label="Sites of this project">
               <RouterLink
                 v-for="item in sites"
@@ -780,6 +868,26 @@ const unavailableMessage = computed(() => {
                 <AppIcon name="reset" />
                 Rebuild
               </button>
+              <button
+                v-if="auth.isEditor.value"
+                type="button"
+                data-testid="export-site"
+                :class="{ primary: !readonly && !exportBlocked }"
+                :disabled="readonly || !!exportBlocked"
+                :title="
+                  readonly
+                    ? notEditingReason
+                    : (exportBlocked ?? 'Export this site as a LAZ or LAS file')
+                "
+                :aria-describedby="exportBlocked ? 'export-blocked' : undefined"
+                @click="openExport"
+              >
+                <AppIcon name="export" />
+                Export
+              </button>
+              <span v-if="!readonly && exportBlocked" id="export-blocked" class="sr-only">
+                {{ exportBlocked }}
+              </span>
               <button
                 type="button"
                 class="background-toggle"
@@ -839,9 +947,6 @@ const unavailableMessage = computed(() => {
                 <AppIcon name="help" /> Keys
               </button>
             </div>
-            <p v-if="buildBlocked" class="error-text" role="alert" data-testid="build-blocked">
-              {{ buildBlocked }}
-            </p>
             <p
               v-if="sizeNote && auth.isEditor.value && site.datasetId"
               class="size-note"
@@ -881,6 +986,13 @@ const unavailableMessage = computed(() => {
 
           <EditorSidePanel v-model:tab="panelTab" class="aside-tabs" :in-use="toolsInUse">
             <template #info>
+              <NoteBox
+                class="site-note"
+                :note="site.note"
+                :can-edit="!readonly"
+                :editor="auth.isEditor.value"
+                :save="saveSiteNote"
+              />
               <InfoPanel :site="site" :layer-label="layerLabel" :estimate="estimate" />
             </template>
             <template #camera>
@@ -984,6 +1096,18 @@ const unavailableMessage = computed(() => {
           </EditorSidePanel>
         </aside>
       </div>
+
+      <ExportDialog
+        v-if="exportOpen && !readonly"
+        :site-name="site.name"
+        :site-id="site.id"
+        :project-id="id"
+        :point-count="site.pointCount"
+        :crs="site.crs"
+        :entry="exportEntry"
+        @submit="submitExport"
+        @close="exportOpen = false"
+      />
     </template>
   </section>
 </template>
@@ -999,6 +1123,18 @@ const unavailableMessage = computed(() => {
   display: none;
 }
 
+.export-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid #3ee8d0;
+  background: rgb(62 232 208 / 10%);
+  font-size: var(--text-sm);
+}
+.export-banner span {
+  flex: 1;
+}
 .editing,
 .editing:hover {
   border-color: var(--color-warning);
@@ -1086,6 +1222,44 @@ const unavailableMessage = computed(() => {
   background: var(--color-surface-raised);
   box-shadow: inset 3px 0 0 var(--color-accent);
   font-weight: 600;
+}
+
+.here-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.here-person {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+}
+
+.here-person small {
+  color: var(--color-text-muted);
+}
+
+.here-person.editing {
+  border-color: var(--color-warning);
+}
+
+.other-editing {
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: rgb(227 179 65 / 10%);
+  font-size: var(--text-sm);
+}
+
+.site-note {
+  margin-bottom: var(--space-3);
 }
 
 .aside-actions {

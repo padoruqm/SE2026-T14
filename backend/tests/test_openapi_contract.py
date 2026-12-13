@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -164,6 +165,52 @@ class OpenApiContractTest(unittest.TestCase):
         implemented = self.implemented["components"]["schemas"]["JobState"]["enum"]
 
         self.assertEqual(contract, implemented)
+
+    def test_export_routes_and_schema_match_the_contract(self) -> None:
+        routes = [
+            ("/api/sites/{siteId}/exports", "post", ("202", "401", "403", "404", "409", "422")),
+            (
+                "/api/projects/{projectId}/exports",
+                "get",
+                ("200", "401", "404", "500"),
+            ),
+            (
+                "/api/projects/{projectId}/exports/zip",
+                "post",
+                ("200", "401", "404", "409", "422", "500"),
+            ),
+            ("/api/exports/{exportId}", "get", ("200", "401", "404", "410")),
+            (
+                "/api/exports/{exportId}/download",
+                "get",
+                ("200", "401", "404", "409", "410"),
+            ),
+            ("/api/exports/{exportId}", "delete", ("204", "401", "403", "404", "409")),
+        ]
+        implemented_paths = {
+            re.sub(r"\{[^}]+\}", "{}", path): path for path in self.implemented["paths"]
+        }
+        for path, method, statuses in routes:
+            with self.subTest(route=f"{method} {path}"):
+                key = re.sub(r"\{[^}]+\}", "{}", path)
+                contract_responses = self.spec["paths"][path][method]["responses"]
+                implemented_responses = self.implemented["paths"][implemented_paths[key]][method][
+                    "responses"
+                ]
+                for status in statuses:
+                    self.assertIn(status, contract_responses)
+                    self.assertIn(status, implemented_responses)
+
+        self.assertEqual(
+            _properties(self.spec["components"]["schemas"]["Export"]),
+            _properties(self.implemented["components"]["schemas"]["ExportResponse"]),
+        )
+        self.assertIn(
+            "export",
+            self.implemented["components"]["schemas"]["JobResponse"]["properties"]["type"][
+                "enum"
+            ],
+        )
 
     def test_point_cloud_response_has_the_contract_fields(self) -> None:
         contract = self.spec["components"]["schemas"]["PointCloud"]
