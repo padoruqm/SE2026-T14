@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { effectScope, ref } from 'vue'
 
 import { resetAuth, useAuth } from '@/features/auth/useAuth'
+import CutPanel from '@/features/editor-tools/CutPanel.vue'
+import FilterPanel from '@/features/editor-tools/FilterPanel.vue'
+import PolygonPanel from '@/features/editor-tools/PolygonPanel.vue'
+import RecipePanel from '@/features/editor-tools/RecipePanel.vue'
+import { resetRecipeStores, useRecipe } from '@/features/editor-tools/useRecipe'
 import { editingProject } from '@/features/projects/editing'
 import { mountPotreeViewer, type PotreeViewerHandle } from '@/features/viewer/potreeViewer'
 import { resetSceneBackground } from '@/features/viewer/sceneBackground'
@@ -80,6 +85,7 @@ function handle() {
 let sites: Site[]
 let estimate: Record<string, unknown> = { level: 'ok' }
 let buildPolls = 0
+let patches: unknown[] = []
 
 function api(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost')
@@ -119,6 +125,16 @@ function api(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     )
   }
   const siteMatch = /^\/api\/sites\/([^/]+)$/.exec(path)
+  if (siteMatch && init?.method === 'PATCH') {
+    const body = JSON.parse(String(init.body)) as { recipe: Site['recipe'] }
+    sites = sites.map((item) =>
+      item.id === siteMatch[1]
+        ? { ...item, recipe: body.recipe, status: item.datasetId ? 'stale' : 'empty' }
+        : item,
+    )
+    patches.push(body)
+    return Promise.resolve(Response.json(sites.find((s) => s.id === siteMatch[1])))
+  }
   if (siteMatch) return Promise.resolve(Response.json(sites.find((s) => s.id === siteMatch[1])))
   return Promise.resolve(Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 }))
 }
@@ -146,8 +162,10 @@ const mounted: { unmount(): void }[] = []
 
 beforeEach(() => {
   resetAuth()
+  resetRecipeStores()
   useSiteViews().clear()
   buildPolls = 0
+  patches = []
   sites = [
     site('site_a', 'ready', 'pc_a'),
     site('site_b', 'stale', 'pc_b'),
@@ -225,6 +243,27 @@ describe('EditorPage', () => {
     expect(wrapper.get('.stale-banner').text()).toContain('Recipe changed:')
     expect(wrapper.get('.stale-banner button').text()).toBe('Rebuild')
     expect((await mountPage('site_a')).find('.stale-banner').exists()).toBe(false)
+  })
+
+  it('shows the stale banner from the answer to a recipe save', async () => {
+    const wrapper = await mountPage('site_a')
+    expect(wrapper.find('.stale-banner').exists()).toBe(false)
+
+    const scope = effectScope()
+    const recipe = scope.run(() => useRecipe('site_a'))!
+    await vi.waitFor(() => expect(recipe.loaded.value).toBe(true))
+    recipe.update(() => ({
+      version: 1,
+      ops: [{ type: 'classFilter', keep: [2, 9], excludeOverlap: true }],
+    }))
+
+    await vi.waitFor(() => expect(patches).toHaveLength(1), { timeout: 2000 })
+    await flushPromises()
+    expect(patches[0]).toEqual({
+      recipe: { version: 1, ops: [{ type: 'classFilter', keep: [2, 9], excludeOverlap: true }] },
+    })
+    expect(wrapper.get('.stale-banner').text()).toContain('Rebuild to apply it')
+    scope.stop()
   })
 
   it('hides Build and Rebuild from a viewer', async () => {
@@ -427,4 +466,21 @@ describe('EditorPage against the real site shapes', () => {
 
     expect(wrapper.get('[data-state="failed"]').text()).toContain('No tile of this site’s survey')
   })
+})
+
+describe('editor tool panels', () => {
+  const panels = { CutPanel, FilterPanel, PolygonPanel, RecipePanel }
+
+  it.each(Object.entries(panels))(
+    '%s takes siteId, projectId, viewer and readonly and can emit recipe-changed',
+    (_name, panel) => {
+      // FilterPanel also takes the optional `fromView` (the classes Show classes shows).
+      expect(
+        Object.keys(panel.props as object)
+          .filter((name) => name !== 'fromView')
+          .sort(),
+      ).toEqual(['projectId', 'readonly', 'siteId', 'viewer'])
+      expect(panel.emits).toContain('recipe-changed')
+    },
+  )
 })

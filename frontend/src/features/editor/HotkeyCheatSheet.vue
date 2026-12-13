@@ -3,7 +3,7 @@ import { computed, onMounted, ref, useTemplateRef } from 'vue'
 
 import AppIcon from '@/shared/AppIcon.vue'
 
-import { HOTKEYS, cheatSheet, type HotkeyGroup } from './hotkeys'
+import { HOTKEYS, TOOL_KEYS, cheatSheet, type HotkeyGroup } from './hotkeys'
 
 defineEmits<{ close: [] }>()
 
@@ -56,13 +56,14 @@ const ROWS: Cap[][] = [
   ],
 ]
 
-/** What each keycap does: from the hotkeys list and Alt (scroll, click). */
+/** What each keycap does: from the hotkeys list, the tool keys and Alt (scroll, click). */
 const bound = computed(() => {
   const map = new Map<string, { group: HotkeyGroup; label: string }[]>()
   const add = (id: string, group: HotkeyGroup, label: string) =>
     map.set(id, [...(map.get(id) ?? []), { group, label }])
   for (const hotkey of HOTKEYS)
     add(hotkey.keys === '?' ? '/' : hotkey.keys, hotkey.group, hotkey.label)
+  for (const key of TOOL_KEYS) add(key.display.toLowerCase(), key.group, key.label)
   add('alt', 'Display', 'Alt + scroll: point size; Alt + click on a legend row: only that class')
   return map
 })
@@ -109,6 +110,7 @@ function capFor(display: string): string {
       <ul class="legend">
         <li class="camera">Camera</li>
         <li class="display">Display</li>
+        <li class="tools">Tools</li>
         <li class="panels">Panels</li>
       </ul>
 
@@ -156,6 +158,7 @@ function capFor(display: string): string {
 .sheet {
   --camera: #4c9aff;
   --display: #b083f0;
+  --tools: #ff9f43;
   --panels: #3ecf8e;
 
   display: flex;
@@ -228,6 +231,10 @@ h2 {
   border-color: var(--display);
   background: linear-gradient(180deg, #cba8f7, var(--display));
 }
+.cap.bound.tools {
+  border-color: var(--tools);
+  background: linear-gradient(180deg, #ffc285, var(--tools));
+}
 .cap.bound.panels {
   border-color: var(--panels);
   background: linear-gradient(180deg, #7fe3b4, var(--panels));
@@ -264,6 +271,9 @@ h3::before {
 }
 .display::before {
   background: var(--display);
+}
+.tools::before {
+  background: var(--tools);
 }
 .panels::before {
   background: var(--panels);
@@ -307,6 +317,9 @@ dl {
 }
 .group-display {
   --group: var(--display);
+}
+.group-tools {
+  --group: var(--tools);
 }
 .group-panels {
   --group: var(--panels);

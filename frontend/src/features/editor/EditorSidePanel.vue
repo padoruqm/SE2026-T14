@@ -4,6 +4,11 @@ export const EDITOR_TABS = [
   { id: 'info', label: 'Info', row: 1 },
   { id: 'camera', label: 'Camera', row: 1 },
   { id: 'display', label: 'Display', row: 1 },
+  { id: 'measure', label: 'Measure', row: 1 },
+  { id: 'cut', label: 'Cut', row: 2 },
+  { id: 'filter', label: 'Filter', row: 2 },
+  { id: 'polygon', label: 'Polygon', row: 2 },
+  { id: 'recipe', label: 'Recipe', row: 2 },
 ] as const
 
 export type EditorTab = (typeof EDITOR_TABS)[number]['id']

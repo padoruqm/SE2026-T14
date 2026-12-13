@@ -1,4 +1,5 @@
 import type { Job } from '@/api/generated'
+import type { Recipe } from '@/features/editor-tools/recipe'
 import { apiFetch } from '@/shared/http'
 
 export type SiteStatus = 'empty' | 'building' | 'ready' | 'stale' | 'failed'
@@ -12,11 +13,7 @@ export interface SiteBounds {
   maxZ: number
 }
 
-/** The steps a build applies to the cut tiles, in order. */
-export interface Recipe {
-  version: 1
-  ops: { type: string }[]
-}
+export type { Recipe }
 
 /** `GET /api/sites/{id}` (SPEC section 6, Sites). */
 export interface Site {

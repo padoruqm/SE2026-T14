@@ -31,7 +31,7 @@ export interface EditorActions {
   cycleColorRamp(): void
 }
 
-export type HotkeyGroup = 'Camera' | 'Display' | 'Panels'
+export type HotkeyGroup = 'Camera' | 'Display' | 'Tools' | 'Panels'
 
 export interface Hotkey {
   id: string
@@ -202,6 +202,28 @@ export const WHEEL_HOTKEYS = [
   { id: 'point-size', display: 'Alt + scroll', label: 'Point size', group: 'Display' as const },
 ] as const
 
+/** Keys the tools handle themselves (measure, annotate), listed so they can be found. */
+export const TOOL_KEYS = [
+  {
+    id: 'finish',
+    display: 'Enter',
+    label: 'Measure: finish the line or area',
+    group: 'Tools' as const,
+  },
+  {
+    id: 'undo',
+    display: 'Backspace',
+    label: 'Measure: undo the last point',
+    group: 'Tools' as const,
+  },
+  {
+    id: 'escape',
+    display: 'Esc',
+    label: 'Cancel picking, clear a measurement, unselect an annotation',
+    group: 'Tools' as const,
+  },
+] as const
+
 /** Mouse gestures that are not keys, listed on the cheat sheet so they can be found. */
 export const POINTER_HOTKEYS = [
   {
@@ -229,10 +251,11 @@ export function cheatSheet(
 ): { group: HotkeyGroup; rows: CheatSheetRow[] }[] {
   const entries = [
     ...hotkeys.map(({ group, display, label }) => ({ group, display, label })),
+    ...TOOL_KEYS,
     ...WHEEL_HOTKEYS,
     ...POINTER_HOTKEYS,
   ]
-  const groups: HotkeyGroup[] = ['Camera', 'Display', 'Panels']
+  const groups: HotkeyGroup[] = ['Camera', 'Display', 'Tools', 'Panels']
   return groups
     .map((group) => ({
       group,
