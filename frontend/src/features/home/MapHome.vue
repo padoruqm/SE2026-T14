@@ -486,7 +486,7 @@ const boxProblem = computed(() => {
     [box.south, box.north, box.west, box.east].some((v) => v.trim() === '')
   )
     return 'Enter four numbers in decimal degrees.'
-  if (s! < -90 || n! > 90 || w! < -180 || e! > 180)
+  if (s! < -90 || s! > 90 || n! < -90 || n! > 90 || w! < -180 || w! > 180 || e! < -180 || e! > 180)
     return 'Latitudes go from -90 to 90, longitudes from -180 to 180.'
   if (!(n! > s!)) return 'North must be greater than south.'
   if (!(e! > w!)) return 'East must be greater than west.'
