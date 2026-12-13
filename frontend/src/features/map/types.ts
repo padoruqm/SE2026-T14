@@ -1,3 +1,5 @@
+export type SiteStatus = 'empty' | 'building' | 'ready' | 'stale' | 'failed'
+
 /** [longitude, latitude] in WGS84, the GeoJSON order. */
 export type LonLat = [number, number]
 
@@ -35,7 +37,18 @@ export interface LayerProperties {
   isDefault: boolean
 }
 
-export type FootprintProperties = TileProperties | LayerProperties
+export interface SiteProperties {
+  kind: 'site'
+  id: string
+  name: string
+  status: SiteStatus
+  /** The survey layer the site is built from; null when an older server did not say. */
+  layerId: string | null
+  /** Points of the last build; null before the first one. */
+  pointCount: number | null
+}
+
+export type FootprintProperties = TileProperties | LayerProperties | SiteProperties
 
 export interface FootprintFeature {
   type: 'Feature'
@@ -50,6 +63,19 @@ export interface FootprintCollection {
 
 export interface Limits {
   maxUploadBytes: number
+}
+
+export interface SiteInput {
+  name: string
+  polygon: LonLat[]
+  /** The active survey layer; the server takes the default layer when this is null. */
+  layerId: string | null
+}
+
+export interface Site {
+  id: string
+  name: string
+  status: SiteStatus
 }
 
 export interface Tile {

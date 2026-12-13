@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
+import { distanceUnit } from '@/features/measure/units'
+
 import { boundsRows, formatPointCount } from './formatMetadata'
 import { usePointCloudMetadata } from './usePointCloudMetadata'
 
@@ -10,6 +12,11 @@ const props = defineProps<{ id: string }>()
 const { state, pointCloud, error, reload } = usePointCloudMetadata(() => props.id)
 
 const metadata = computed(() => pointCloud.value?.metadata ?? null)
+// Metres or degrees when the CRS says so; nothing rather than a guess.
+const unit = computed(() => {
+  const { label } = distanceUnit(metadata.value?.crs ?? null)
+  return label === 'units' ? null : label
+})
 const rows = computed(() => (metadata.value?.bounds ? boundsRows(metadata.value.bounds) : []))
 </script>
 
@@ -56,7 +63,7 @@ const rows = computed(() => (metadata.value?.bounds ? boundsRows(metadata.value.
 
       <table v-if="rows.length > 0" class="metadata-bounds">
         <caption>
-          Bounds
+          Bounds<template v-if="unit"> ({{ unit }})</template>
         </caption>
         <thead>
           <tr>
@@ -88,7 +95,7 @@ const rows = computed(() => (metadata.value?.bounds ? boundsRows(metadata.value.
 .metadata-summary {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-2) var(--space-4);
+  gap: 0;
 }
 
 .metadata-summary dt {

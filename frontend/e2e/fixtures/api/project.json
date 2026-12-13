@@ -4,7 +4,7 @@
   "crs": "EPSG:2193",
   "status": "draft",
   "tileCount": 5,
-  "siteCount": 0,
+  "siteCount": 2,
   "updatedAt": "2026-12-02T15:18:45.362Z",
   "createdBy": "erin",
   "lock": null

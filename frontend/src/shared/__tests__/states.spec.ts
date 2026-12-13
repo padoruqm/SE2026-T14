@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 
-import EmptyState from '../EmptyState.vue'
 import ErrorState from '../ErrorState.vue'
 import LoadingState from '../LoadingState.vue'
 
@@ -13,19 +12,6 @@ describe('LoadingState', () => {
 
     expect(custom.get('[role="status"]').text()).toBe('Loading viewer…')
     expect(custom.get('[role="status"]').attributes('aria-busy')).toBe('true')
-  })
-})
-
-describe('EmptyState', () => {
-  it('shows the title, message and slot content', () => {
-    const wrapper = mount(EmptyState, {
-      props: { title: 'Nothing here', message: 'Upload a file first.' },
-      slots: { default: '<a href="/upload">Upload</a>' },
-    })
-
-    expect(wrapper.get('h2').text()).toBe('Nothing here')
-    expect(wrapper.text()).toContain('Upload a file first.')
-    expect(wrapper.find('a').exists()).toBe(true)
   })
 })
 

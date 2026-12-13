@@ -8,6 +8,7 @@ import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef, watch } from 'v
 import { tileTooltip } from './layers'
 import L from './leaflet'
 import { baseTileLayer, type BaseLayerId, ZOOM_OPTIONS } from './baseMap'
+import { addFailedHatch, siteLabel, siteStyle } from './siteStyle'
 import { tileCode } from './format'
 import type { FootprintCollection, FootprintFeature, LonLat, TileProperties } from './types'
 
@@ -15,23 +16,36 @@ const props = withDefaults(
   defineProps<{
     collection: FootprintCollection
     baseLayer: BaseLayerId
+    drawing?: boolean
     highlightId?: string | null
+    pending?: LonLat[] | null
     /** The survey drawn in full; tiles of the other surveys are muted. */
     activeLayerId?: string | null
     /** Outline colour of the active tiles: the project's colour on the map home. */
     tileColor?: string | null
+    /** While drawing a site, clicks near a tile corner land on it. */
+    snap?: boolean
+    /** Tiles picked for a site made of several tiles, drawn highlighted. */
+    selectedTiles?: readonly string[]
     projectCrs?: string | null
   }>(),
   {
+    drawing: false,
     highlightId: null,
+    pending: null,
     activeLayerId: null,
     projectCrs: null,
     tileColor: null,
+    snap: false,
+    selectedTiles: () => [],
   },
 )
 
 const emit = defineEmits<{
+  'site-click': [siteId: string]
   hover: [id: string | null]
+  draw: [polygon: LonLat[]]
+  'draw-end': []
 }>()
 
 const WARN_COLOR = '#ff8a3d'
@@ -77,6 +91,13 @@ const LAYER_OUTLINE_OTHER: L.PathOptions = {
   fill: false,
   interactive: false,
 }
+const PENDING_STYLE: L.PathOptions = {
+  color: '#5aa9ff',
+  weight: 2,
+  dashArray: '6 5',
+  fillColor: '#5aa9ff',
+  fillOpacity: 0.15,
+}
 
 const host = useTemplateRef('host')
 let map: L.Map | null = null
@@ -85,9 +106,11 @@ let tileGroup: L.FeatureGroup | null = null
 let otherTileGroup: L.FeatureGroup | null = null
 let outlineGroup: L.FeatureGroup | null = null
 let markerGroup: L.FeatureGroup | null = null
+let siteGroup: L.FeatureGroup | null = null
+let pendingLayer: L.Polygon | null = null
 let resizeObserver: ResizeObserver | null = null
 let touchedByPerson = false
-const layers = new Map<string, { layer: L.Path; style: L.PathOptions }>()
+const layers = new Map<string, { layer: L.Path; kind: 'tile' | 'site'; style: L.PathOptions }>()
 // Lets other features (annotations) draw on the same map.
 const leafletMap = shallowRef<L.Map | null>(null)
 
@@ -126,7 +149,15 @@ function tileStyle(tile: TileProperties): L.PathOptions {
     : TILE_STYLE
 }
 
-function highlightStyle(base: L.PathOptions): L.PathOptions {
+function highlightStyle(base: L.PathOptions, kind: 'tile' | 'site'): L.PathOptions {
+  if (kind === 'site') {
+    return {
+      ...base,
+      weight: 3,
+      opacity: 1,
+      fillOpacity: Math.max(0.35, (base.fillOpacity ?? 0) + 0.2),
+    }
+  }
   return {
     ...base,
     weight: (base.weight ?? 1) + 1.5,
@@ -138,8 +169,9 @@ function highlightStyle(base: L.PathOptions): L.PathOptions {
 function setActive(id: string | null, active: boolean): void {
   const entry = id ? layers.get(id) : undefined
   if (!entry) return
-  entry.layer.setStyle(active ? highlightStyle(entry.style) : entry.style)
+  entry.layer.setStyle(active ? highlightStyle(entry.style, entry.kind) : entry.style)
   if (active) entry.layer.bringToFront()
+  siteGroup?.bringToFront()
 }
 
 function centroid(ring: LonLat[]): L.LatLngTuple {
@@ -169,6 +201,11 @@ function addCrsMarker(feature: FootprintFeature, tile: TileProperties, muted: bo
   )
 }
 
+/** A site of another survey than the active one; sites of unknown layer count as active. */
+function isOtherLayer(layerId: string | null): boolean {
+  return props.activeLayerId !== null && layerId !== null && layerId !== props.activeLayerId
+}
+
 // Tile codes once zoomed in enough to read them.
 const LABEL_ZOOM = 13
 const labelGroup = L.featureGroup()
@@ -184,7 +221,8 @@ let builtFrom = ''
 
 /** Draw the features again; false when nothing they depend on changed. */
 function buildFeatures(): boolean {
-  if (!map || !tileGroup || !otherTileGroup || !outlineGroup || !markerGroup) return false
+  if (!map || !tileGroup || !otherTileGroup || !outlineGroup || !markerGroup || !siteGroup)
+    return false
   const key = JSON.stringify([
     props.collection.features,
     props.activeLayerId,
@@ -198,6 +236,7 @@ function buildFeatures(): boolean {
   otherTileGroup.clearLayers()
   outlineGroup.clearLayers()
   markerGroup.clearLayers()
+  siteGroup.clearLayers()
   layers.clear()
   const tileById = new Map<string, TileProperties>()
   for (const { properties } of props.collection.features) {
@@ -222,42 +261,63 @@ function buildFeatures(): boolean {
       )
       continue
     }
-    const style = tileStyle(properties)
+    const kind = properties.kind
+    const mutedSite = properties.kind === 'site' && isOtherLayer(properties.layerId)
+    const style =
+      properties.kind === 'tile' ? tileStyle(properties) : siteStyle(properties, mutedSite)
     const layer = L.geoJSON(feature as never, { style: () => style })
     const path = layer.getLayers()[0] as L.Path | undefined
     if (!path) continue
     const id = properties.id
-    layers.set(id, { layer: path, style })
-    path.on('mouseover', () => emit('hover', id))
+    layers.set(id, { layer: path, kind, style })
+    path.on('mouseover', () => {
+      if (!props.drawing) emit('hover', id)
+    })
     path.on('mouseout', () => emit('hover', null))
-    path.bindTooltip(tooltipFor(properties, tileById), { sticky: true, className: 'fp-tooltip' })
-    const isActive = solo || properties.layerId === props.activeLayerId
-    // A dark halo under the outline keeps it legible on light and dark base maps.
-    ;(isActive ? tileGroup : otherTileGroup).addLayer(
-      L.geoJSON(feature as never, {
-        style: () => ({
-          color: '#0b0f14',
-          weight: (style.weight ?? 2) + 3,
-          opacity: 0.55,
-          fill: false,
-          interactive: false,
+    if (properties.kind === 'tile') {
+      path.bindTooltip(tooltipFor(properties, tileById), { sticky: true, className: 'fp-tooltip' })
+      const isActive = solo || properties.layerId === props.activeLayerId
+      // A dark halo under the outline keeps it legible on light and dark base maps.
+      ;(isActive ? tileGroup : otherTileGroup).addLayer(
+        L.geoJSON(feature as never, {
+          style: () => ({
+            color: '#0b0f14',
+            weight: (style.weight ?? 2) + 3,
+            opacity: 0.55,
+            fill: false,
+            interactive: false,
+          }),
         }),
-      }),
-    )
-    ;(isActive ? tileGroup : otherTileGroup).addLayer(path)
-    if (isActive) {
-      L.tooltip({
-        permanent: true,
-        direction: 'center',
-        className: 'lz-tile-label',
-        interactive: false,
+      )
+      ;(isActive ? tileGroup : otherTileGroup).addLayer(path)
+      if (isActive) {
+        L.tooltip({
+          permanent: true,
+          direction: 'center',
+          className: 'lz-tile-label',
+          interactive: false,
+        })
+          .setLatLng((path as L.Polygon).getBounds().getCenter())
+          .setContent(tileCode(properties.name))
+          .addTo(labelGroup)
+      }
+      if (!properties.crsMatchesProject) addCrsMarker(feature, properties, !isActive)
+    } else {
+      path.bindTooltip(
+        siteLabel(properties, mutedSite ? layerNames.get(properties.layerId!) : null),
+        {
+          permanent: true,
+          direction: 'center',
+          className: `fp-site-label${mutedSite ? ' is-muted' : ''}`,
+        },
+      )
+      path.on('click', () => {
+        if (!props.drawing) emit('site-click', id)
       })
-        .setLatLng((path as L.Polygon).getBounds().getCenter())
-        .setContent(tileCode(properties.name))
-        .addTo(labelGroup)
+      siteGroup.addLayer(path)
     }
-    if (!properties.crsMatchesProject) addCrsMarker(feature, properties, !isActive)
   }
+  siteGroup.bringToFront()
   syncLabels()
   setActive(props.highlightId, true)
   return true
@@ -286,7 +346,11 @@ function layerBounds(layerId: string): L.LatLngBounds | null {
 }
 
 function dataBounds(): L.LatLngBounds | null {
-  return boundsOf([...(tileGroup?.getLayers() ?? []), ...(otherTileGroup?.getLayers() ?? [])])
+  return boundsOf([
+    ...(tileGroup?.getLayers() ?? []),
+    ...(otherTileGroup?.getLayers() ?? []),
+    ...(siteGroup?.getLayers() ?? []),
+  ])
 }
 
 function fitBounds(bounds: L.LatLngBounds | null): void {
@@ -317,12 +381,146 @@ function applyBaseLayer(): void {
   baseTiles.bringToBack()
 }
 
+function applyPending(): void {
+  pendingLayer?.remove()
+  pendingLayer = null
+  if (!map || !props.pending) return
+  pendingLayer = L.polygon(
+    props.pending.map(([lng, lat]) => [lat, lng] as L.LatLngTuple),
+    { ...PENDING_STYLE, interactive: false },
+  ).addTo(map)
+}
+
+// Drawing a site: two clicks give opposite corners of a rectangle on the screen, so on a
+// rotated map (bearing not 0) the site is turned with it, not held to north.
+let drawStart: L.Point | null = null
+let drawPreview: L.Polygon | null = null
+
+function screenRectangle(a: L.Point, b: L.Point): L.LatLng[] {
+  if (!map) return []
+  const corners = [a, L.point(b.x, a.y), b, L.point(a.x, b.y)]
+  return corners.map((corner) => map!.containerPointToLatLng(corner))
+}
+
+// Snapping: the corner of an active tile within this many pixels replaces the cursor point.
+const SNAP_PX = 14
+let snapMarker: L.CircleMarker | null = null
+
+function snapped(point: L.Point): L.Point {
+  if (!props.snap || !map) return point
+  let best: L.Point | null = null
+  let bestDistance = SNAP_PX
+  for (const feature of props.collection.features) {
+    const tile = feature.properties
+    if (tile.kind !== 'tile') continue
+    if (props.activeLayerId && tile.layerId !== props.activeLayerId) continue
+    for (const [lon, lat] of feature.geometry.coordinates[0] ?? []) {
+      const corner = map.latLngToContainerPoint([lat!, lon!])
+      const distance = corner.distanceTo(point)
+      if (distance <= bestDistance) {
+        best = corner
+        bestDistance = distance
+      }
+    }
+  }
+  return best ?? point
+}
+
+function showSnap(point: L.Point | null): void {
+  if (!map || !point) {
+    snapMarker?.remove()
+    snapMarker = null
+    return
+  }
+  const at = map.containerPointToLatLng(point)
+  if (snapMarker) snapMarker.setLatLng(at)
+  else
+    snapMarker = L.circleMarker(at, {
+      radius: 6,
+      color: '#fff',
+      weight: 2,
+      fillColor: '#ff4fd8',
+      fillOpacity: 1,
+      interactive: false,
+    }).addTo(map)
+}
+
+// Tiles picked for a site of several tiles.
+const selectionGroup = L.featureGroup()
+function applySelection(): void {
+  if (!map) return
+  selectionGroup.clearLayers()
+  const picked = new Set(props.selectedTiles)
+  for (const feature of props.collection.features) {
+    if (feature.properties.kind !== 'tile' || !picked.has(feature.properties.id)) continue
+    const ring = (feature.geometry.coordinates[0] ?? []).map(
+      ([lon, lat]) => [lat!, lon!] as L.LatLngTuple,
+    )
+    L.polygon(ring, {
+      color: '#ff4fd8',
+      weight: 3,
+      fillColor: '#ff4fd8',
+      fillOpacity: 0.25,
+      interactive: false,
+    }).addTo(selectionGroup)
+  }
+  if (!map.hasLayer(selectionGroup)) selectionGroup.addTo(map)
+  selectionGroup.bringToFront()
+}
+
+function stopDrawing(): void {
+  showSnap(null)
+  drawStart = null
+  drawPreview?.remove()
+  drawPreview = null
+}
+
+function onDrawClick(event: L.LeafletMouseEvent): void {
+  if (!props.drawing || !map) return
+  if (!drawStart) {
+    drawStart = snapped(event.containerPoint)
+    return
+  }
+  const end = snapped(event.containerPoint)
+  const start = drawStart
+  stopDrawing()
+  if (Math.abs(end.x - start.x) < 4 || Math.abs(end.y - start.y) < 4) {
+    setTimeout(() => emit('draw-end'))
+    return
+  }
+  const round = (value: number) => Math.round(value * 1e7) / 1e7
+  const polygon = screenRectangle(start, end).map(
+    (corner) => [round(corner.wrap().lng), round(corner.lat)] as LonLat,
+  )
+  // After the other click listeners of this click (the page's popup) have seen `drawing`.
+  setTimeout(() => {
+    emit('draw', polygon)
+    emit('draw-end')
+  })
+}
+
+function onDrawMove(event: L.LeafletMouseEvent): void {
+  if (!props.drawing || !map) return
+  const point = snapped(event.containerPoint)
+  showSnap(point !== event.containerPoint ? point : null)
+  if (!drawStart) return
+  const ring = screenRectangle(drawStart, point)
+  if (drawPreview) drawPreview.setLatLngs(ring)
+  else drawPreview = L.polygon(ring, { ...PENDING_STYLE, interactive: false }).addTo(map)
+}
+
 /** The lowest zoom shows the whole world's height (256 px tiles), never less. */
 function fitWorldHeight(): void {
   if (!map) return
   const height = map.getSize().y
   if (height <= 0) return
   map.setMinZoom(Math.max(0, Math.ceil(Math.log2(height / 256) * 4) / 4))
+}
+
+function applyDrawing(): void {
+  if (!map) return
+  if (!props.drawing) stopDrawing()
+  host.value?.classList.toggle('is-drawing', props.drawing)
 }
 
 onMounted(() => {
@@ -345,6 +543,7 @@ onMounted(() => {
     pitchDrag: false,
     touchPitch: false,
   })
+  addFailedHatch(host.value)
   map.setView([20, 0], 2)
   // No grey above the poles: zooming out stops when the world fills the height.
   map.setMaxBounds(L.latLngBounds([-85.0511, -1e6], [85.0511, 1e6]))
@@ -356,6 +555,11 @@ onMounted(() => {
   otherTileGroup = L.featureGroup().addTo(map)
   markerGroup = L.featureGroup().addTo(map)
   map.on('zoomend', syncLabels)
+  siteGroup = L.featureGroup().addTo(map)
+
+  map.on('click', onDrawClick)
+  applySelection()
+  map.on('mousemove', onDrawMove)
 
   const markTouched = () => (touchedByPerson = true)
   for (const name of ['pointerdown', 'wheel', 'keydown']) {
@@ -371,6 +575,8 @@ onMounted(() => {
   applyBaseLayer()
   buildFeatures()
   fitToData()
+  applyPending()
+  applyDrawing()
   leafletMap.value = map
 })
 
@@ -395,7 +601,10 @@ watch(
   () => [props.activeLayerId, props.projectCrs, props.tileColor],
   () => buildFeatures(),
 )
+watch(() => [props.selectedTiles, props.collection], applySelection)
 watch(() => props.baseLayer, applyBaseLayer)
+watch(() => props.pending, applyPending)
+watch(() => props.drawing, applyDrawing)
 watch(
   () => props.highlightId,
   (id, previous) => {
@@ -419,12 +628,21 @@ defineExpose({ fitToData, fitToLayer, focusFeature, leafletMap })
   font-family: var(--font-sans);
 }
 
+.footprint-map.is-drawing {
+  cursor: crosshair;
+}
+
 .footprint-map :deep(.leaflet-container) {
   font: inherit;
 }
 
 .footprint-map :deep(.leaflet-interactive) {
   cursor: pointer;
+}
+
+.footprint-map.is-drawing :deep(.leaflet-interactive),
+.footprint-map.is-drawing :deep(.leaflet-grab) {
+  cursor: crosshair;
 }
 
 .footprint-map :deep(.leaflet-bar a) {
@@ -516,5 +734,79 @@ defineExpose({ fitToData, fitToLayer, focusFeature, leafletMap })
 
 .footprint-map :deep(.fp-tooltip.leaflet-tooltip-top::before) {
   border-top-color: var(--color-border-strong);
+}
+
+.footprint-map :deep(.fp-site-label) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-shadow:
+    0 0 3px #000,
+    0 0 6px #000;
+  pointer-events: none;
+}
+
+.footprint-map :deep(.fp-site-label::before) {
+  display: none;
+}
+
+.footprint-map :deep(.fp-site-label > div) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.footprint-map :deep(.fp-site-status) {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgb(13 16 21 / 72%);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.footprint-map :deep(.fp-site-status.is-empty) {
+  color: var(--status-empty);
+}
+
+.footprint-map :deep(.fp-site-status.is-building) {
+  color: var(--status-building);
+}
+
+.footprint-map :deep(.fp-site-status.is-ready) {
+  color: var(--status-ready);
+}
+
+.footprint-map :deep(.fp-site-status.is-stale) {
+  color: var(--status-stale);
+}
+
+.footprint-map :deep(.fp-site-status.is-failed) {
+  color: var(--status-failed);
+}
+
+.footprint-map :deep(path.fp-site-building) {
+  animation: fp-site-building 0.9s linear infinite;
+}
+
+@keyframes fp-site-building {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .footprint-map :deep(path.fp-site-building) {
+    animation: none;
+  }
+}
+
+.footprint-map :deep(.fp-site-label.is-muted) {
+  opacity: 0.6;
 }
 </style>

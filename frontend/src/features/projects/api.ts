@@ -7,6 +7,16 @@ export interface ProjectLock {
   expiresAt: string
 }
 
+/** One survey layer of a project (SPEC section 4, "Tile layers"). */
+export interface ProjectLayer {
+  id: string
+  label: string
+  tileCount: number
+  crs: string | null
+  pointCount?: number
+  areaKm2?: number
+}
+
 export type SiteStatus = 'empty' | 'building' | 'ready' | 'stale' | 'failed'
 
 /** `stats` of a project (SPEC section 6, Projects): totals for the projects page. */
@@ -49,6 +59,8 @@ export interface Project {
   sortOrder?: number | null
   /** A free note by the editors. */
   note?: string | null
+  /** Survey layers; older answers may omit them. */
+  layers?: ProjectLayer[]
 }
 
 const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`
