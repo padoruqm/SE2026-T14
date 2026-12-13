@@ -207,9 +207,7 @@ class OpenApiContractTest(unittest.TestCase):
         )
         self.assertIn(
             "export",
-            self.implemented["components"]["schemas"]["JobResponse"]["properties"]["type"][
-                "enum"
-            ],
+            self.implemented["components"]["schemas"]["JobResponse"]["properties"]["type"]["enum"],
         )
 
     def test_point_cloud_response_has_the_contract_fields(self) -> None:
