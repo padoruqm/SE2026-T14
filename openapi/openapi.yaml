@@ -33,6 +33,9 @@ tags:
   - name: annotations
     description: Project annotations (map and 3D positions) and their KML/CSV export
 
+  - name: exports
+    description: Published snapshots of site datasets
+
 paths:
   /api/auth/login:
     post:
@@ -1458,6 +1461,299 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/exports:
+    get:
+      tags: [exports]
+      operationId: listExports
+      summary: List exports, newest first
+      description: |
+        Open to viewers. Hidden exports are left out unless an editor asks
+        with `includeHidden=true` (the flag is ignored for viewers). Exports
+        outlive their site and project; filter on the IDs they were made from.
+      parameters:
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: siteId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: includeHidden
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The exports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Export"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/exports/archive:
+    get:
+      summary: Download Archive
+      description: 'Several exports in one ZIP: `ids` is a comma-separated list.'
+      operationId: downloadArchive
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: ids
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Ids
+      responses:
+        '200':
+          description: The exported LAS/LAZ file
+          headers:
+            Content-Disposition:
+              description: Attachment with the export filename
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: Part of the file (Range request)
+        '401':
+          description: No valid session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Export not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: The file is no longer available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/exports/{exportId}:
+    get:
+      tags: [exports]
+      operationId: getExport
+      summary: Get an export
+      description: Open to viewers; a hidden export is 404 for a viewer.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "200":
+          description: Export
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Export"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [exports]
+      operationId: updateExport
+      summary: Hide or show an export (editor)
+      description: |
+        Needs the lock of the export's project while that project exists;
+        after it was deleted, the editor role is enough.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportUpdate"
+            example:
+              hidden: true
+      responses:
+        "200":
+          description: The updated export
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Export"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [exports]
+      operationId: deleteExport
+      summary: Delete an export and its file (editor)
+      description: Same lock rule as `updateExport`.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "204":
+          description: Export deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/exports/{exportId}/download:
+    get:
+      tags: [exports]
+      operationId: downloadExport
+      summary: Download the exported LAS/LAZ file
+      description: |
+        Open to viewers (a hidden export is 404 for them). Sent as an
+        attachment with the export filename; `Range` requests are answered
+        with 206.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "200":
+          description: The exported file
+          headers:
+            Content-Disposition:
+              description: Attachment with the export filename
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: The requested byte range
+          headers:
+            Content-Range:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/exports/{exportId}/viewer:
+    post:
+      tags: [exports]
+      operationId: prepareExportView
+      summary: Prepare the read-only 3D view of an export
+      description: |
+        Open to viewers: converts the export's own file for the 3D viewer once
+        (a cache; orphans included). Later calls answer a finished job. The
+        files are then served under /api/exports/{exportId}/viewer/.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "202":
+          description: The job preparing (or that prepared) the view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}/exports:
+    post:
+      tags: [exports]
+      operationId: exportSite
+      summary: Start a job that exports the site's current dataset (editor holding the lock)
+      description: |
+        The site must be `ready` (409 `CONFLICT` "Rebuild the site before
+        exporting" when it is empty, stale, failed or building). The job
+        copies the dataset file to `exports/` (a real copy) or converts it
+        with PDAL to the other format, reads its header and records the
+        export; `resultId` is the export ID. 409 `CONFLICT` also while a build
+        or export of the site runs.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportCreate"
+            example:
+              format: laz
+              note: Beach after removing vegetation
+      responses:
+        "202":
+          description: Export job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+              example:
+                id: job_5e2a7c
+                type: export
+                state: queued
+                progress: null
+                resultId: null
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/inspect:
     post:
       summary: Inspect Files
@@ -1573,6 +1869,15 @@ components:
       schema:
         type: string
       example: ann_3c9d2e71
+
+    ExportId:
+      name: exportId
+      in: path
+      required: true
+      description: Opaque export ID
+      schema:
+        type: string
+      example: exp_51c0d2
 
   schemas:
     LoginRequest:
@@ -1832,6 +2137,109 @@ components:
     SiteStatus:
       type: string
       enum: [empty, building, ready, stale, failed]
+
+    ExportCreate:
+      type: object
+      required: [format]
+      additionalProperties: false
+      properties:
+        format:
+          type: string
+          enum: [laz, las]
+        note:
+          type: [string, "null"]
+          maxLength: 1000
+
+    ExportUpdate:
+      type: object
+      required: [hidden]
+      additionalProperties: false
+      properties:
+        hidden: { type: boolean }
+
+    Export:
+      type: object
+      required:
+        [id, projectId, projectName, siteId, siteName, filename, format, sizeBytes, pointCount, bounds, crs, classesKept, recipe, note, hidden, createdBy, createdAt, downloadUrl, polygon, polygonCrs, layerId, layerLabel, extentSource, siteDeleted, projectDeleted, viewerUrl]
+      description: |
+        An immutable snapshot of a site's dataset. The project and site names
+        are copies taken at export time, so the export survives deleting
+        either (it is then an orphan: `siteDeleted`, `projectDeleted`).
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as exp_51c0d2
+        projectId: { type: string }
+        projectName: { type: string }
+        siteId: { type: string }
+        siteName: { type: string }
+        filename:
+          type: string
+          description: "`<project>_<site>_<YYYYMMDD-HHMMSS>.<ext>`, reduced to letters, digits, `.`, `_` and `-`"
+        format:
+          type: string
+          enum: [las, laz]
+        sizeBytes: { type: integer, minimum: 0 }
+        pointCount: { type: integer, minimum: 0 }
+        bounds:
+          $ref: "#/components/schemas/Bounds"
+        crs:
+          type: [string, "null"]
+        classesKept:
+          type: [array, "null"]
+          description: The classes the recipe keeps (intersection of its class filters); null keeps all
+          items: { type: integer }
+        recipe:
+          $ref: "#/components/schemas/Recipe"
+        note:
+          type: [string, "null"]
+        hidden: { type: boolean }
+        createdBy:
+          type: string
+          description: Username of the editor who exported
+        createdAt:
+          type: string
+          format: date-time
+        downloadUrl:
+          type: string
+          description: "`/api/exports/{id}/download`"
+        polygon:
+          description: |
+            The site's closed WGS84 ring at export time; null when it is not
+            known (exported before it was recorded and the site was gone).
+          oneOf:
+            - $ref: "#/components/schemas/LonLatRing"
+            - type: "null"
+        polygonCrs:
+          type: [array, "null"]
+          description: The same closed ring as [x, y] in the site CRS (`crs`)
+          items:
+            type: array
+            items: { type: number }
+        layerId:
+          type: [string, "null"]
+          description: The survey layer the site was built from (derived ids can change later)
+        layerLabel:
+          type: [string, "null"]
+          description: The label of that layer at export time
+        extentSource:
+          type: [string, "null"]
+          enum: [export, site, null]
+          description: |
+            `export`: recorded by the export job; `site`: copied from the site
+            by migration 0007 (the site could have moved after the export);
+            null: unknown.
+        siteDeleted:
+          type: boolean
+          description: The site it was made from no longer exists
+        projectDeleted:
+          type: boolean
+          description: Its project no longer exists
+        viewerUrl:
+          type: [string, "null"]
+          description: |
+            The read-only 3D view of the export's own file once prepared
+            (POST /api/exports/{exportId}/viewer), else null
 
     Site:
       type: object
@@ -2436,7 +2844,7 @@ components:
           type: string
         type:
           type: string
-          enum: [convert, crop, filter, site-build]
+          enum: [convert, crop, filter, site-build, export, export-view]
         state:
           $ref: "#/components/schemas/JobState"
         progress:
@@ -2449,7 +2857,8 @@ components:
           description: |
             Set when the job succeeds. For a conversion it is the converted point
             cloud; for a crop or filter it is the new point cloud with the result.
-            For a site build, it is the site's dataset.
+            For a site build, it is the site's dataset; for an export, it is the
+            export record ID.
         error:
           oneOf:
             - $ref: "#/components/schemas/JobError"

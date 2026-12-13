@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, watch } from 'vue'
 
+import type { ExportRecord } from '@/features/exports/api'
 import L from '@/features/map/leaflet'
+import { EXTENT_COLOR } from '@/features/map/overlays/shapes'
 import { siteLabel, siteStyle } from '@/features/map/siteStyle'
 
 import { haloStyle, ringToLatLngs, tileCode } from './mapStyle'
@@ -9,13 +11,15 @@ import type { WorkspaceProject } from './useWorkspace'
 
 /**
  * Projects that are not open, drawn as their own map draws them (tiles in the project's colour,
- * sites by status with their labels). Clicks go through to the map, which lists everything
- * there.
+ * sites by status with their labels), plus export extents. Clicks go through to the map, which
+ * lists everything there. Annotations are drawn by the page with the shared pins.
  */
 const props = defineProps<{
   map: L.Map | null
   projects: WorkspaceProject[]
-  show: { tiles: boolean; sites: boolean }
+  exports: ExportRecord[]
+  show: { tiles: boolean; sites: boolean; exports: boolean }
+  selectedExportId: string | null
 }>()
 
 const LABEL_ZOOM = 13
@@ -23,6 +27,7 @@ const groups = {
   tiles: L.featureGroup(),
   labels: L.featureGroup(),
   sites: L.featureGroup(),
+  exports: L.featureGroup(),
 }
 
 // Reloads of the same data leave the layers alone, so the labels do not blink.
@@ -36,6 +41,8 @@ function draw(): void {
       color,
       features,
     ]),
+    props.exports.map((record) => [record.id, record.filename, record.polygon]),
+    props.selectedExportId,
   ])
   if (key === drawnFrom) return sync()
   drawnFrom = key
@@ -70,6 +77,19 @@ function draw(): void {
       }
     }
   }
+  for (const record of props.exports) {
+    if (!record.polygon?.length) continue
+    const selected = record.id === props.selectedExportId
+    L.polygon(ringToLatLngs(record.polygon), {
+      color: EXTENT_COLOR,
+      weight: selected ? 3.5 : 2,
+      dashArray: selected ? undefined : '2 6',
+      fill: selected,
+      fillOpacity: 0.12,
+    })
+      .bindTooltip(record.filename, { sticky: true })
+      .addTo(groups.exports)
+  }
   sync()
 }
 
@@ -80,11 +100,13 @@ function sync(): void {
     tiles: props.show.tiles,
     labels: props.show.tiles && m.getZoom() >= LABEL_ZOOM,
     sites: props.show.sites,
+    exports: props.show.exports,
   }
   for (const [key, group] of Object.entries(groups) as [keyof typeof groups, L.FeatureGroup][]) {
     if (want[key] && !m.hasLayer(group)) group.addTo(m)
     if (!want[key] && m.hasLayer(group)) group.remove()
   }
+  groups.exports.bringToFront()
   groups.sites.bringToFront()
 }
 
@@ -98,7 +120,7 @@ watch(
   },
   { immediate: true },
 )
-watch(() => props.projects, draw)
+watch(() => [props.projects, props.exports, props.selectedExportId], draw)
 watch(() => ({ ...props.show }), sync)
 
 onBeforeUnmount(() => {

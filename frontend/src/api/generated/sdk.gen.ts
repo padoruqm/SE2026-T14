@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateAnnotationData, CreateAnnotationErrors, CreateAnnotationResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeleteAnnotationData, DeleteAnnotationErrors, DeleteAnnotationResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, ExportAnnotationsData, ExportAnnotationsErrors, ExportAnnotationsResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListAnnotationsData, ListAnnotationsErrors, ListAnnotationsResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListPresenceData, ListPresenceErrors, ListPresenceResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, OrderProjectsData, OrderProjectsErrors, OrderProjectsResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, ReportPresenceData, ReportPresenceErrors, ReportPresenceResponses, SetProjectAppearanceData, SetProjectAppearanceErrors, SetProjectAppearanceResponses, UpdateAnnotationData, UpdateAnnotationErrors, UpdateAnnotationResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
+import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateAnnotationData, CreateAnnotationErrors, CreateAnnotationResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeleteAnnotationData, DeleteAnnotationErrors, DeleteAnnotationResponses, DeleteExportData, DeleteExportErrors, DeleteExportResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadArchiveData, DownloadArchiveErrors, DownloadArchiveResponses, DownloadExportData, DownloadExportErrors, DownloadExportResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, ExportAnnotationsData, ExportAnnotationsErrors, ExportAnnotationsResponses, ExportSiteData, ExportSiteErrors, ExportSiteResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetExportData, GetExportErrors, GetExportResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListAnnotationsData, ListAnnotationsErrors, ListAnnotationsResponses, ListExportsData, ListExportsErrors, ListExportsResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListPresenceData, ListPresenceErrors, ListPresenceResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, OrderProjectsData, OrderProjectsErrors, OrderProjectsResponses, PrepareExportViewData, PrepareExportViewErrors, PrepareExportViewResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, ReportPresenceData, ReportPresenceErrors, ReportPresenceResponses, SetProjectAppearanceData, SetProjectAppearanceErrors, SetProjectAppearanceResponses, UpdateAnnotationData, UpdateAnnotationErrors, UpdateAnnotationResponses, UpdateExportData, UpdateExportErrors, UpdateExportResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -732,6 +732,151 @@ export const updateAnnotation = <ThrowOnError extends boolean = false>(options: 
             type: 'apiKey'
         }],
     url: '/api/annotations/{annotationId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List exports, newest first
+ *
+ * Open to viewers. Hidden exports are left out unless an editor asks
+ * with `includeHidden=true` (the flag is ignored for viewers). Exports
+ * outlive their site and project; filter on the IDs they were made from.
+ *
+ */
+export const listExports = <ThrowOnError extends boolean = false>(options?: Options<ListExportsData, ThrowOnError>): RequestResult<ListExportsResponses, ListExportsErrors, ThrowOnError> => (options?.client ?? client).get<ListExportsResponses, ListExportsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/exports',
+    ...options
+});
+
+/**
+ * Download Archive
+ *
+ * Several exports in one ZIP: `ids` is a comma-separated list.
+ */
+export const downloadArchive = <ThrowOnError extends boolean = false>(options: Options<DownloadArchiveData, ThrowOnError>): RequestResult<DownloadArchiveResponses, DownloadArchiveErrors, ThrowOnError> => (options.client ?? client).get<DownloadArchiveResponses, DownloadArchiveErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/exports/archive',
+    ...options
+});
+
+/**
+ * Delete an export and its file (editor)
+ *
+ * Same lock rule as `updateExport`.
+ */
+export const deleteExport = <ThrowOnError extends boolean = false>(options: Options<DeleteExportData, ThrowOnError>): RequestResult<DeleteExportResponses, DeleteExportErrors, ThrowOnError> => (options.client ?? client).delete<DeleteExportResponses, DeleteExportErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/exports/{exportId}',
+    ...options
+});
+
+/**
+ * Get an export
+ *
+ * Open to viewers; a hidden export is 404 for a viewer.
+ */
+export const getExport = <ThrowOnError extends boolean = false>(options: Options<GetExportData, ThrowOnError>): RequestResult<GetExportResponses, GetExportErrors, ThrowOnError> => (options.client ?? client).get<GetExportResponses, GetExportErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/exports/{exportId}',
+    ...options
+});
+
+/**
+ * Hide or show an export (editor)
+ *
+ * Needs the lock of the export's project while that project exists;
+ * after it was deleted, the editor role is enough.
+ *
+ */
+export const updateExport = <ThrowOnError extends boolean = false>(options: Options<UpdateExportData, ThrowOnError>): RequestResult<UpdateExportResponses, UpdateExportErrors, ThrowOnError> => (options.client ?? client).patch<UpdateExportResponses, UpdateExportErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/exports/{exportId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Download the exported LAS/LAZ file
+ *
+ * Open to viewers (a hidden export is 404 for them). Sent as an
+ * attachment with the export filename; `Range` requests are answered
+ * with 206.
+ *
+ */
+export const downloadExport = <ThrowOnError extends boolean = false>(options: Options<DownloadExportData, ThrowOnError>): RequestResult<DownloadExportResponses, DownloadExportErrors, ThrowOnError> => (options.client ?? client).get<DownloadExportResponses, DownloadExportErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/exports/{exportId}/download',
+    ...options
+});
+
+/**
+ * Prepare the read-only 3D view of an export
+ *
+ * Open to viewers: converts the export's own file for the 3D viewer once
+ * (a cache; orphans included). Later calls answer a finished job. The
+ * files are then served under /api/exports/{exportId}/viewer/.
+ *
+ */
+export const prepareExportView = <ThrowOnError extends boolean = false>(options: Options<PrepareExportViewData, ThrowOnError>): RequestResult<PrepareExportViewResponses, PrepareExportViewErrors, ThrowOnError> => (options.client ?? client).post<PrepareExportViewResponses, PrepareExportViewErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/exports/{exportId}/viewer',
+    ...options
+});
+
+/**
+ * Start a job that exports the site's current dataset (editor holding the lock)
+ *
+ * The site must be `ready` (409 `CONFLICT` "Rebuild the site before
+ * exporting" when it is empty, stale, failed or building). The job
+ * copies the dataset file to `exports/` (a real copy) or converts it
+ * with PDAL to the other format, reads its header and records the
+ * export; `resultId` is the export ID. 409 `CONFLICT` also while a build
+ * or export of the site runs.
+ *
+ */
+export const exportSite = <ThrowOnError extends boolean = false>(options: Options<ExportSiteData, ThrowOnError>): RequestResult<ExportSiteResponses, ExportSiteErrors, ThrowOnError> => (options.client ?? client).post<ExportSiteResponses, ExportSiteErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/sites/{siteId}/exports',
     ...options,
     headers: {
         'Content-Type': 'application/json',

@@ -69,7 +69,7 @@ class JobErrorResponse(BaseModel):
     message: str
 
 
-JobType = Literal["convert", "crop", "filter", "site-build"]
+JobType = Literal["convert", "crop", "filter", "site-build", "export", "export-view"]
 
 
 class JobResponse(BaseModel):

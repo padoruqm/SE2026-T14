@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from app.api.deps import require_editor
 from app.core.errors import ConflictError, ErrorResponse, UnsupportedFileTypeError
 from app.db import get_db
+from app.services import exports as exports_service
 from app.services import sites as sites_service
 from app.services.datasets import DatasetService, StoredDataset
 from app.services.las_metadata import LasMetadata
@@ -171,6 +172,8 @@ async def delete_point_cloud(
     # A site's dataset is replaced by rebuilding and removed with the site.
     if sites_service.site_using_dataset(db, point_cloud_id) is not None:
         raise ConflictError("This point cloud belongs to a site; delete or rebuild the site")
+    if exports_service.export_using_dataset(db, point_cloud_id) is not None:
+        raise ConflictError("This point cloud belongs to an export; delete the export instead")
     _service(request).delete(point_cloud_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

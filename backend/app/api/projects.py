@@ -201,7 +201,10 @@ _READ_ERRORS: dict[int | str, dict[str, Any]] = {
 _WRITE_ERRORS: dict[int | str, dict[str, Any]] = {
     **_READ_ERRORS,
     403: {"model": ErrorResponse, "description": "The user is not an editor"},
-    409: {"model": ErrorResponse, "description": "The caller does not hold the lock"},
+    409: {
+        "model": ErrorResponse,
+        "description": "The caller does not hold the lock (or, on delete, a site is busy)",
+    },
     422: {"model": ErrorResponse, "description": "Invalid request"},
 }
 _LOCK_ERRORS: dict[int | str, dict[str, Any]] = {
@@ -305,12 +308,12 @@ def update_project(
 def delete_project(
     project_id: str, request: Request, db: sqlite3.Connection = Depends(get_db)
 ) -> Response:
-    site_ids = sites_service.project_site_ids(db, project_id)
-    if any(request.app.state.sites.is_busy(site_id) for site_id in site_ids):
-        raise ConflictError("A site build is still running in this project")
+    # Sites go with the project (foreign key cascade), their datasets here;
+    # exports are snapshots and stay.
+    runner = request.app.state.sites
+    if any(runner.is_busy(site_id) for site_id in sites_service.project_site_ids(db, project_id)):
+        raise ConflictError("A site of this project is building or exporting")
     dataset_ids = sites_service.project_dataset_ids(db, project_id)
-    if any(request.app.state.job_store.has_any_active(dataset_id) for dataset_id in dataset_ids):
-        raise ConflictError("A job is still running on a site's dataset")
     service.delete_project(db, project_id, request.app.state.settings.storage_root)
     request.app.state.storage.discard_project(project_id)
     datasets = DatasetService(request.app.state.storage, request.app.state.job_store)

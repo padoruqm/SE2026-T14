@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
+import struct
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+from uuid import uuid4
 
 from app.core.clock import Clock
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, GoneError, InvalidPointCloudError, NotFoundError
 from app.db import connect
 from app.jobs.store import Job, JobError, JobState, JobStore
 from app.processing import ProcessingContext, Processor
@@ -17,8 +21,11 @@ from app.processing.errors import (
     ProcessorTimeoutError,
     ProcessorUnavailableError,
 )
+from app.processing.pdal_crop import _read_metadata
+from app.services import exports as exports_service
 from app.services import sites as sites_service
 from app.services.datasets import DatasetService
+from app.services.exports import safe_name
 from app.services.las_metadata import LasMetadata
 from app.services.sites import Site
 from app.services.tiles import Tile
@@ -44,6 +51,8 @@ class SiteProcessor(Protocol):
         output: Path,
     ) -> LasMetadata: ...
 
+    def translate(self, source: Path, output: Path) -> LasMetadata: ...
+
 
 class _JobFailed(Exception):
     def __init__(self, code: str, message: str, *, log_level: int = logging.ERROR) -> None:
@@ -57,13 +66,24 @@ def _points(count: int) -> str:
     return f"{count / 1e6:.1f} M" if count >= 1_000_000 else f"{count:,}"
 
 
-class SiteJobRunner:
-    """Build sites in the background with a bounded worker pool.
+@dataclass(frozen=True, slots=True)
+class _ExportRequest:
+    site: Site
+    project_name: str
+    source: Path
+    fmt: str
+    note: str | None
+    user_id: str
 
-    A build crops every tile of the site's layer to the site polygon, applies
-    the recipe, writes one LAZ with PDAL, converts it for the viewer and
-    registers it as a new dataset; the previous dataset is deleted only after
-    that.
+
+class SiteJobRunner:
+    """Site builds and exports in the background, a few at a time.
+
+    Both kinds of job are keyed by the site id, so at most one build or export
+    of a site runs at once. A build crops every tile of the site's layer to the
+    site polygon, applies the recipe, writes one LAZ with PDAL, converts it for
+    the viewer and registers it as a new dataset; the previous dataset is
+    deleted only after that. An export snapshots the site's current dataset file.
     """
 
     def __init__(
@@ -97,7 +117,7 @@ class SiteJobRunner:
 
     def _require_idle(self, site_id: str) -> None:
         if self.is_busy(site_id):
-            raise ConflictError("A build of this site is already running")
+            raise ConflictError("A build or export of this site is already running")
 
     def _spawn(self, coroutine) -> None:  # type: ignore[no-untyped-def]
         task = asyncio.create_task(coroutine)
@@ -124,6 +144,83 @@ class SiteJobRunner:
         logger.info("Site build queued", extra=self._log_context(job))
         self._spawn(self._run_build(job, site, layer_id, chosen))
         return job
+
+    def start_export(
+        self,
+        connection,  # type: ignore[no-untyped-def]
+        site: Site,
+        fmt: str,
+        note: str | None,
+        user_id: str,
+    ) -> Job:
+        source = self._storage.find(site.dataset_id) if site.dataset_id is not None else None
+        if site.status != "ready" or source is None:
+            raise ConflictError("Rebuild the site before exporting")
+        # A LAS export can be several times the LAZ it comes from.
+        self._storage.ensure_free(source.stat().st_size * (8 if fmt == "las" else 1))
+        self._require_idle(site.id)
+        row = connection.execute(
+            "SELECT name FROM projects WHERE id = ?", (site.project_id,)
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("Project not found")
+        job = self._store.create("export", site.id)
+        logger.info("Export queued", extra=self._log_context(job))
+        request = _ExportRequest(site, row["name"], source, fmt, note, user_id)
+        self._spawn(self._run_export(job, request))
+        return job
+
+    def start_export_view(self, export_id: str, suffix: str) -> Job:
+        """Prepare the 3D view of an export's own file (it outlives its site), once."""
+        running = self._store.latest("export-view", export_id)
+        if running is not None and self._store.has_active("export-view", export_id):
+            return running
+        if self._storage.has_converted(export_id):
+            job = self._store.create("export-view", export_id)
+            job.transition_to(JobState.RUNNING)
+            job.transition_to(JobState.SUCCEEDED, progress=100, result_id=export_id)
+            return job
+        if self._storage.export_file(export_id, suffix) is None:
+            raise GoneError("The export file is no longer available")
+        self._storage.ensure_free()
+        job = self._store.create("export-view", export_id)
+        logger.info("Export view queued", extra=self._log_context(job))
+        self._spawn(self._run(job, lambda staging: self._view_export(job, staging, suffix)))
+        return job
+
+    async def _view_export(self, job: Job, staging: Path, suffix: str) -> str:
+        export_id = job.point_cloud_id
+        # Storage calls may go to the object store: off the event loop.
+        stored = await asyncio.to_thread(self._storage.export_file, export_id, suffix)
+        if stored is None:
+            raise _JobFailed("NOT_FOUND", "The export file is gone")
+        if isinstance(stored, Path):
+            source = stored
+        else:
+            source = staging / f"export{suffix}"
+            objects = self._storage.objects
+            if objects is None or not await asyncio.to_thread(objects.get_file, stored.key, source):
+                raise _JobFailed("NOT_FOUND", "The export file is gone")
+        loop = asyncio.get_running_loop()
+
+        def report(progress: int) -> None:
+            loop.call_soon_threadsafe(self._report_progress, job, max(1, min(99, progress)))
+
+        viewer = await self._execute(
+            job,
+            "conversion",
+            self._convert.execute,
+            ProcessingContext(
+                input_path=source, output_directory=staging / "viewer", progress_callback=report
+            ),
+            {},
+        )
+        await asyncio.to_thread(self._storage.publish_converted, export_id, viewer.output_directory)
+        if await asyncio.to_thread(self._storage.export_file, export_id, suffix) is None:
+            # Deleted while the view was prepared.
+            await asyncio.to_thread(self._storage.discard_converted, export_id)
+            raise _JobFailed("NOT_FOUND", "The export was deleted", log_level=logging.INFO)
+        return export_id
 
     async def _run(
         self,
@@ -168,12 +265,12 @@ class SiteJobRunner:
     async def _build(
         self, job: Job, staging: Path, site: Site, layer_id: str, tiles: list[Tile]
     ) -> str:
-        inputs: list[Path] = []
-        for tile in tiles:
-            path = await asyncio.to_thread(self._storage.tile_path, site.project_id, tile.id)
-            if path is None:
-                raise _JobFailed("NOT_FOUND", "A tile file of this site is missing")
-            inputs.append(path)
+        inputs = [
+            await asyncio.to_thread(self._storage.tile_path, site.project_id, tile.id)
+            for tile in tiles
+        ]
+        if any(path is None for path in inputs):
+            raise _JobFailed("NOT_FOUND", "A tile file of this site is missing")
         output = staging / "site.laz"
         self._report_progress(job, 1)
         metadata: LasMetadata = await self._execute(
@@ -211,7 +308,7 @@ class SiteJobRunner:
         )
         dataset = await asyncio.to_thread(
             self._datasets.create_standalone,
-            f"{site.name}.laz",
+            f"{safe_name(site.name)}.laz",
             metadata,
             viewer.output_directory,
             output,
@@ -254,6 +351,70 @@ class SiteJobRunner:
                 dataset_id,
                 extra=self._log_context(job),
             )
+
+    async def _run_export(self, job: Job, request: _ExportRequest) -> None:
+        await self._run(job, lambda staging: self._export(job, staging, request))
+
+    async def _export(self, job: Job, staging: Path, request: _ExportRequest) -> str:
+        output = staging / f"export.{request.fmt}"
+        loop = asyncio.get_running_loop()
+        if request.source.suffix.lower() == output.suffix:
+            # A real copy: the export must survive the site's dataset.
+            try:
+                await loop.run_in_executor(None, shutil.copyfile, request.source, output)
+                metadata = await loop.run_in_executor(None, _read_metadata, output)
+            except FileNotFoundError as exc:
+                raise _JobFailed("NOT_FOUND", "The site's dataset file is gone") from exc
+            except (InvalidPointCloudError, struct.error) as exc:
+                raise _JobFailed(
+                    "INVALID_POINT_CLOUD", "The site's dataset file could not be read"
+                ) from exc
+        else:
+            metadata = await self._execute(
+                job, "PDAL", self._pdal.translate, request.source, output
+            )
+        self._report_progress(job, 80)
+        export_id = f"exp_{uuid4().hex}"
+        size = output.stat().st_size
+        now = self._clock()
+        site = request.site
+        filename = exports_service.export_filename(
+            request.project_name, site.name, now, request.fmt
+        )
+        await asyncio.to_thread(self._storage.publish_export, export_id, output)
+        connection = connect(self._db_path)
+        try:
+            extent = exports_service.Extent(
+                site.polygon_wgs84,
+                site.polygon_crs,
+                site.layer_id,
+                exports_service.layer_label(
+                    connection, site.project_id, site.layer_id, site.tile_ids
+                ),
+            )
+            exports_service.insert_export(
+                connection,
+                export_id=export_id,
+                project_id=site.project_id,
+                project_name=request.project_name,
+                site_id=site.id,
+                site_name=site.name,
+                filename=filename,
+                fmt=request.fmt,
+                size_bytes=size,
+                metadata=metadata,
+                recipe=site.recipe,
+                note=request.note,
+                user_id=request.user_id,
+                now=now,
+                extent=extent,
+            )
+        except BaseException:
+            self._storage.discard_export(export_id)
+            raise
+        finally:
+            connection.close()
+        return export_id
 
     async def _execute(self, job: Job, step: str, function, *args):  # type: ignore[no-untyped-def]
         try:
