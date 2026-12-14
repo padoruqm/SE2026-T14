@@ -30,6 +30,8 @@ tags:
     description: Long-running processing jobs
   - name: sites
     description: Survey sites, recipes and builds
+  - name: annotations
+    description: Project annotations (map and 3D positions) and their KML/CSV export
 
 paths:
   /api/auth/login:
@@ -1245,6 +1247,217 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/projects/{projectId}/annotations:
+    get:
+      tags: [annotations]
+      operationId: listAnnotations
+      summary: List the annotations of a project, oldest first
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The annotations; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Annotation"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [annotations]
+      operationId: createAnnotation
+      summary: Add an annotation (editor holding the lock)
+      description: |
+        Give either `lon` and `lat` (a click on the map, WGS84) or `x` and `y`
+        (a pick in 3D, in `crs`, by default the project CRS); `z` is optional
+        with both. The server fills the other pair with pyproj (always x/y
+        order) and stores both, so later changes of the project CRS do not move
+        the annotation. Without a `crs` in the request and without a project
+        CRS (no tiles yet) the answer is 409 `CRS_REQUIRED`. `siteId` must name
+        a site of the project.
+
+        A measurement is saved with `kind: line` or `kind: polygon` and its
+        vertices in `points` ([x, y, z|null] in `crs`, picked in 3D) or
+        `lonlat` (drawn on the map). The server converts every vertex, checks
+        the shape, and computes the lengths, height differences, slopes,
+        area and perimeter in the (projected) CRS.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationCreate"
+            examples:
+              fromMap:
+                value:
+                  title: Kiama Blowhole
+                  lon: 150.8641
+                  lat: -34.6716
+              from3d:
+                value:
+                  title: Rock platform
+                  note: Wave-cut platform, check at low tide
+                  x: 303000.0
+                  y: 6161000.0
+                  z: 4.25
+                  attributes:
+                    rock: latite
+                    safe: false
+              distance3d:
+                value:
+                  title: Harbour wall
+                  kind: line
+                  crs: EPSG:28356
+                  siteId: site_4d1c
+                  points: [[303000.0, 6161000.0, 2.0], [303030.0, 6161000.0, 2.0], [303030.0, 6161040.0, 32.0]]
+              areaOnMap:
+                value:
+                  title: Boat ramp
+                  kind: polygon
+                  lonlat: [[150.8601, -34.6736], [150.8604, -34.6736], [150.8604, -34.6733]]
+      responses:
+        "201":
+          description: Annotation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrCrsRequired"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/annotations/export:
+    get:
+      tags: [annotations]
+      operationId: exportAnnotations
+      summary: Download the annotations as KML 2.2 or CSV
+      description: |
+        Open to viewers. KML: a Document named after the project, one
+        Placemark per annotation (name = title; a Point, a LineString or a
+        Polygon whose outer LinearRing is closed and counter-clockwise). With a
+        height at every vertex the shape is `altitudeMode absolute` at
+        `lon,lat,z` (z above the survey's vertical datum, close to the mean sea
+        level Google Earth uses; points are extruded to the ground); otherwise
+        it is `clampToGround` with `tessellate 1` and `lon,lat,0`. Each has an
+        HTML description with the measurements
+        and their units, the note, x/y and z in the annotation's CRS, the
+        attributes, author and time; the same values in ExtendedData). CSV:
+        UTF-8 with a byte order mark, a header row `id,title,note,lon,lat,x,
+        y,z,crs,site_id,created_by,created_at,kind,unit,length_2d,length_3d,
+        height_diff,area,perimeter,wkt` (`wkt` in the annotation's CRS: POINT,
+        LINESTRING or POLYGON, with Z when every vertex has a height) then one
+        column per attribute key (union over the annotations, sorted; a key
+        equal to a fixed column is prefixed with `attr_`). A project without
+        annotations gives a valid empty file.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [kml, csv]
+      responses:
+        "200":
+          description: The file, as an attachment named `lazer_<project>_annotations.kml|csv`
+          headers:
+            Content-Disposition:
+              description: 'attachment; filename="lazer_<project>_annotations.kml"'
+              schema:
+                type: string
+          content:
+            application/vnd.google-earth.kml+xml:
+              schema:
+                type: string
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/annotations/{annotationId}:
+    patch:
+      tags: [annotations]
+      operationId: updateAnnotation
+      summary: Change or move an annotation (editor holding the project lock)
+      description: |
+        Only the fields sent change. `attributes` replaces the whole object;
+        `note: null` and `attributes: null` clear them. A move (`lon`+`lat` or
+        `x`+`y`, in the annotation's own CRS) recomputes the other pair and
+        sets `z` to the value sent, or null; `z` alone changes only the height.
+      parameters:
+        - $ref: "#/components/parameters/AnnotationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationUpdate"
+            example:
+              title: Blowhole (north)
+      responses:
+        "200":
+          description: The updated annotation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [annotations]
+      operationId: deleteAnnotation
+      summary: Delete an annotation (editor holding the project lock)
+      parameters:
+        - $ref: "#/components/parameters/AnnotationId"
+      responses:
+        "204":
+          description: Annotation deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/inspect:
     post:
       summary: Inspect Files
@@ -1351,6 +1564,15 @@ components:
       schema:
         type: string
       example: site_9f8a7b6c
+
+    AnnotationId:
+      name: annotationId
+      in: path
+      required: true
+      description: Opaque annotation ID
+      schema:
+        type: string
+      example: ann_3c9d2e71
 
   schemas:
     LoginRequest:
@@ -1782,6 +2004,275 @@ components:
         zRange:
           oneOf:
             - $ref: "#/components/schemas/ZRange"
+            - type: "null"
+
+    AnnotationAttributes:
+      type: object
+      maxProperties: 32
+      description: |
+        Free key/value pairs. Keys are 1 to 64 characters (trimmed); values are
+        text (up to 500 characters), numbers, booleans or null.
+      additionalProperties:
+        type: [string, number, boolean, "null"]
+
+    Annotation:
+      type: object
+      required:
+        [id, projectId, siteId, title, note, lon, lat, x, y, z, crs, attributes, createdBy, createdAt, updatedAt, kind, points, lonlat, measurements]
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as ann_3c9d2e71
+        projectId: { type: string }
+        siteId:
+          type: [string, "null"]
+          description: The site the annotation was made in, if any
+        title: { type: string }
+        note:
+          type: string
+          description: Empty when there is no note
+        lon:
+          type: number
+          description: WGS84 longitude
+        lat:
+          type: number
+          description: WGS84 latitude
+        x:
+          type: number
+          description: Easting in `crs`
+        y:
+          type: number
+          description: Northing in `crs`
+        z:
+          type: [number, "null"]
+          description: Height in the point cloud's vertical reference; null when not picked in 3D
+        crs:
+          type: string
+          description: The CRS of x, y and z, for example EPSG:28356
+        attributes:
+          $ref: "#/components/schemas/AnnotationAttributes"
+        createdBy:
+          type: string
+          description: Username of the author
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        kind:
+          $ref: "#/components/schemas/AnnotationKind"
+        points:
+          type: [array, "null"]
+          description: |
+            Line or polygon: the vertices [x, y, z|null] in `crs` (a polygon
+            ring is open, without the closing vertex). Null for points. For
+            lines and polygons x/y/z and lon/lat hold the first vertex.
+          items:
+            type: array
+            minItems: 3
+            maxItems: 3
+            items:
+              type: [number, "null"]
+        lonlat:
+          type: [array, "null"]
+          description: The same vertices as [lon, lat] (WGS84); null for points
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items:
+              type: number
+        measurements:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationMeasurements"
+            - type: "null"
+      example:
+        id: ann_3c9d2e71
+        projectId: prj_7a2f90c1
+        siteId: null
+        title: Kiama Blowhole
+        note: ""
+        lon: 150.8641
+        lat: -34.6716
+        x: 304303.982
+        y: 6161298.659
+        z: null
+        crs: EPSG:28356
+        attributes: {}
+        createdBy: alice
+        createdAt: "2026-12-02T10:00:00.000Z"
+        updatedAt: "2026-12-02T10:00:00.000Z"
+        kind: point
+        points: null
+        lonlat: null
+        measurements: null
+
+    AnnotationKind:
+      type: string
+      enum: [point, line, polygon]
+      description: |
+        `point` (a position), `line` (a measured polyline) or `polygon` (a
+        measured closed ring).
+
+    AnnotationVertices:
+      type: array
+      minItems: 1
+      maxItems: 1001
+      description: |
+        Line or polygon vertices [x, y] or [x, y, z|null] in `crs`. A line
+        needs 2 distinct vertices, a polygon 3 with an area and no
+        self-intersection (a closing vertex equal to the first is dropped);
+        at most 1000 after consecutive repeats are dropped. Finite numbers.
+      items:
+        type: array
+        minItems: 2
+        maxItems: 3
+        items:
+          type: [number, "null"]
+
+    AnnotationLonLat:
+      type: array
+      minItems: 1
+      maxItems: 1001
+      description: Line or polygon vertices [lon, lat] drawn on the map (WGS84); z unknown.
+      items:
+        type: array
+        minItems: 2
+        maxItems: 2
+        items:
+          type: number
+
+    SegmentMeasurement:
+      type: object
+      required: [length2d, length3d, dz, slopeDeg, slopePercent]
+      properties:
+        length2d: { type: number, description: Horizontal length }
+        length3d: { type: [number, "null"], description: Slope length; null when a z is unknown }
+        dz: { type: [number, "null"], description: End height minus start height }
+        slopeDeg: { type: [number, "null"] }
+        slopePercent: { type: [number, "null"], description: Null for a vertical segment }
+
+    AnnotationMeasurements:
+      type: object
+      description: |
+        Computed by the server in the annotation's projected CRS when the
+        vertices are written (rounded to 0.1 mm). Line fields are null for
+        polygons and polygon fields null for lines.
+      required: [unit, vertexCount, length2d, length3d, heightDiff, segments, area, perimeter, perimeter3d]
+      properties:
+        unit: { type: string, description: "Unit of the lengths: m for metres; areas are its square" }
+        vertexCount: { type: integer }
+        length2d: { type: [number, "null"], description: "Line: total horizontal length" }
+        length3d: { type: [number, "null"], description: "Line: total 3D length; null when a z is unknown" }
+        heightDiff: { type: [number, "null"], description: "Line: last z minus first z" }
+        segments:
+          type: [array, "null"]
+          description: "Line: one entry per segment"
+          items:
+            $ref: "#/components/schemas/SegmentMeasurement"
+        area: { type: [number, "null"], description: "Polygon: horizontal area" }
+        perimeter: { type: [number, "null"], description: "Polygon: horizontal perimeter" }
+        perimeter3d: { type: [number, "null"], description: "Polygon: 3D perimeter; null when a z is unknown" }
+
+    AnnotationCreate:
+      type: object
+      required: [title]
+      additionalProperties: false
+      description: |
+        A point: give either `lon` and `lat`, or `x` and `y`, not both. A
+        line or polygon (`kind`): give either `points` (in `crs`, a 3D
+        measurement) or `lonlat` (drawn on the map), and no position fields;
+        its CRS must be projected (422 at `crs` otherwise).
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Trimmed; no control characters
+        note:
+          type: [string, "null"]
+          maxLength: 2000
+        lon:
+          type: [number, "null"]
+          minimum: -180
+          maximum: 180
+        lat:
+          type: [number, "null"]
+          minimum: -90
+          maximum: 90
+        x: { type: [number, "null"] }
+        y: { type: [number, "null"] }
+        z: { type: [number, "null"] }
+        crs:
+          type: [string, "null"]
+          description: |
+            CRS of x/y/z (and the CRS x/y are computed in for lon/lat), any
+            projected or geographic CRS pyproj knows; stored as AUTHORITY:CODE
+            when it has one. Defaults to the project CRS.
+        siteId:
+          type: [string, "null"]
+          description: A site of this project
+        attributes:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationAttributes"
+            - type: "null"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationKind"
+            - type: "null"
+        points:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationVertices"
+            - type: "null"
+        lonlat:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationLonLat"
+            - type: "null"
+
+    AnnotationUpdate:
+      type: object
+      additionalProperties: false
+      description: |
+        Only the fields sent change. Give `lon` and `lat`, or `x` and `y`, to
+        move a point; `points` or `lonlat` to replace the vertices of a line
+        or polygon (its measurements are computed again). A new `kind` needs
+        its new position or vertices in the same request. The CRS of an
+        annotation does not change.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        note:
+          type: [string, "null"]
+          maxLength: 2000
+        lon:
+          type: [number, "null"]
+          minimum: -180
+          maximum: 180
+        lat:
+          type: [number, "null"]
+          minimum: -90
+          maximum: 90
+        x: { type: [number, "null"] }
+        y: { type: [number, "null"] }
+        z: { type: [number, "null"] }
+        attributes:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationAttributes"
+            - type: "null"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationKind"
+            - type: "null"
+        points:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationVertices"
+            - type: "null"
+        lonlat:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationLonLat"
             - type: "null"
 
     ZRange:
@@ -3032,6 +3523,37 @@ components:
                   requestId: req_4c1d9e
                   details: {}
 
+    LockedOrCrsRequired:
+      description: |
+        `LOCKED`: the caller does not hold the project lock (see `Locked`), or
+        `CRS_REQUIRED`: the position must be converted but neither the request
+        nor the project has a CRS (the project has no tiles yet).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            locked:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+            crsRequired:
+              value:
+                error:
+                  code: CRS_REQUIRED
+                  message: >-
+                    The project has no coordinate system yet: upload a tile
+                    first, or give the CRS of the position
+                  requestId: req_4c1d9e
+                  details: {}
     UnprocessableTile:
       description: |
         `INVALID_POINT_CLOUD` (not a readable LAS/LAZ, or a CRS that cannot be

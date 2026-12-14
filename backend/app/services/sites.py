@@ -264,6 +264,8 @@ def update_site(
 
 def delete_site(connection: sqlite3.Connection, site: Site, now: datetime) -> None:
     with transaction(connection):
+        # Annotations outlive the site; they just stop pointing at it.
+        connection.execute("UPDATE annotations SET site_id = NULL WHERE site_id = ?", (site.id,))
         connection.execute("DELETE FROM sites WHERE id = ?", (site.id,))
         _touch_project(connection, site.project_id, now)
 

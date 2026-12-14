@@ -129,11 +129,16 @@ def _related(connection: sqlite3.Connection, project_id: str | None = None) -> _
         "ORDER BY created_at, rowid",
         values,
     ).fetchall()
+    annotations = connection.execute(
+        f"SELECT project_id, COUNT(*) AS n, MAX(updated_at) AS latest FROM annotations "
+        f"{where} GROUP BY project_id",
+        values,
+    ).fetchall()
     return _Related(
         tiles=tiles,
         sites=_by_project(sites),
         exports={},
-        annotations={},
+        annotations={row["project_id"]: row for row in annotations},
     )
 
 
