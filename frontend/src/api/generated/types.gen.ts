@@ -313,6 +313,226 @@ export type PolygonOp = {
     zRange: ZRange | null;
 };
 
+/**
+ * Free key/value pairs. Keys are 1 to 64 characters (trimmed); values are
+ * text (up to 500 characters), numbers, booleans or null.
+ *
+ */
+export type AnnotationAttributes = {
+    [key: string]: string | number | boolean | null;
+};
+
+export type Annotation = {
+    /**
+     * Opaque ID such as ann_3c9d2e71
+     */
+    id: string;
+    projectId: string;
+    /**
+     * The site the annotation was made in, if any
+     */
+    siteId: string | null;
+    title: string;
+    /**
+     * Empty when there is no note
+     */
+    note: string;
+    /**
+     * WGS84 longitude
+     */
+    lon: number;
+    /**
+     * WGS84 latitude
+     */
+    lat: number;
+    /**
+     * Easting in `crs`
+     */
+    x: number;
+    /**
+     * Northing in `crs`
+     */
+    y: number;
+    /**
+     * Height in the point cloud's vertical reference; null when not picked in 3D
+     */
+    z: number | null;
+    /**
+     * The CRS of x, y and z, for example EPSG:28356
+     */
+    crs: string;
+    attributes: AnnotationAttributes;
+    /**
+     * Username of the author
+     */
+    createdBy: string;
+    createdAt: string;
+    updatedAt: string;
+    kind: AnnotationKind;
+    /**
+     * Line or polygon: the vertices [x, y, z|null] in `crs` (a polygon
+     * ring is open, without the closing vertex). Null for points. For
+     * lines and polygons x/y/z and lon/lat hold the first vertex.
+     *
+     */
+    points: Array<[
+        number | null,
+        number | null,
+        number | null
+    ]> | null;
+    /**
+     * The same vertices as [lon, lat] (WGS84); null for points
+     */
+    lonlat: Array<[
+        number,
+        number
+    ]> | null;
+    measurements: AnnotationMeasurements | null;
+};
+
+/**
+ * `point` (a position), `line` (a measured polyline) or `polygon` (a
+ * measured closed ring).
+ *
+ */
+export type AnnotationKind = 'point' | 'line' | 'polygon';
+
+/**
+ * Line or polygon vertices [x, y] or [x, y, z|null] in `crs`. A line
+ * needs 2 distinct vertices, a polygon 3 with an area and no
+ * self-intersection (a closing vertex equal to the first is dropped);
+ * at most 1000 after consecutive repeats are dropped. Finite numbers.
+ *
+ */
+export type AnnotationVertices = Array<Array<number | null>>;
+
+/**
+ * Line or polygon vertices [lon, lat] drawn on the map (WGS84); z unknown.
+ */
+export type AnnotationLonLat = Array<[
+    number,
+    number
+]>;
+
+export type SegmentMeasurement = {
+    /**
+     * Horizontal length
+     */
+    length2d: number;
+    /**
+     * Slope length; null when a z is unknown
+     */
+    length3d: number | null;
+    /**
+     * End height minus start height
+     */
+    dz: number | null;
+    slopeDeg: number | null;
+    /**
+     * Null for a vertical segment
+     */
+    slopePercent: number | null;
+};
+
+/**
+ * Computed by the server in the annotation's projected CRS when the
+ * vertices are written (rounded to 0.1 mm). Line fields are null for
+ * polygons and polygon fields null for lines.
+ *
+ */
+export type AnnotationMeasurements = {
+    /**
+     * Unit of the lengths: m for metres; areas are its square
+     */
+    unit: string;
+    vertexCount: number;
+    /**
+     * Line: total horizontal length
+     */
+    length2d: number | null;
+    /**
+     * Line: total 3D length; null when a z is unknown
+     */
+    length3d: number | null;
+    /**
+     * Line: last z minus first z
+     */
+    heightDiff: number | null;
+    /**
+     * Line: one entry per segment
+     */
+    segments: Array<SegmentMeasurement> | null;
+    /**
+     * Polygon: horizontal area
+     */
+    area: number | null;
+    /**
+     * Polygon: horizontal perimeter
+     */
+    perimeter: number | null;
+    /**
+     * Polygon: 3D perimeter; null when a z is unknown
+     */
+    perimeter3d: number | null;
+};
+
+/**
+ * A point: give either `lon` and `lat`, or `x` and `y`, not both. A
+ * line or polygon (`kind`): give either `points` (in `crs`, a 3D
+ * measurement) or `lonlat` (drawn on the map), and no position fields;
+ * its CRS must be projected (422 at `crs` otherwise).
+ *
+ */
+export type AnnotationCreate = {
+    /**
+     * Trimmed; no control characters
+     */
+    title: string;
+    note?: string | null;
+    lon?: number | null;
+    lat?: number | null;
+    x?: number | null;
+    y?: number | null;
+    z?: number | null;
+    /**
+     * CRS of x/y/z (and the CRS x/y are computed in for lon/lat), any
+     * projected or geographic CRS pyproj knows; stored as AUTHORITY:CODE
+     * when it has one. Defaults to the project CRS.
+     *
+     */
+    crs?: string | null;
+    /**
+     * A site of this project
+     */
+    siteId?: string | null;
+    attributes?: AnnotationAttributes | null;
+    kind?: AnnotationKind | null;
+    points?: AnnotationVertices | null;
+    lonlat?: AnnotationLonLat | null;
+};
+
+/**
+ * Only the fields sent change. Give `lon` and `lat`, or `x` and `y`, to
+ * move a point; `points` or `lonlat` to replace the vertices of a line
+ * or polygon (its measurements are computed again). A new `kind` needs
+ * its new position or vertices in the same request. The CRS of an
+ * annotation does not change.
+ *
+ */
+export type AnnotationUpdate = {
+    title?: string;
+    note?: string | null;
+    lon?: number | null;
+    lat?: number | null;
+    x?: number | null;
+    y?: number | null;
+    z?: number | null;
+    attributes?: AnnotationAttributes | null;
+    kind?: AnnotationKind | null;
+    points?: AnnotationVertices | null;
+    lonlat?: AnnotationLonLat | null;
+};
+
 export type ZRange = {
     minZ: number;
     maxZ: number;
@@ -1083,6 +1303,11 @@ export type PointCloudId = string;
  * Opaque site ID
  */
 export type SiteId = string;
+
+/**
+ * Opaque annotation ID
+ */
+export type AnnotationId = string;
 
 export type LoginData = {
     body: LoginRequest;
@@ -2531,6 +2756,243 @@ export type BuildSiteResponses = {
 };
 
 export type BuildSiteResponse = BuildSiteResponses[keyof BuildSiteResponses];
+
+export type ListAnnotationsData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/annotations';
+};
+
+export type ListAnnotationsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ListAnnotationsError = ListAnnotationsErrors[keyof ListAnnotationsErrors];
+
+export type ListAnnotationsResponses = {
+    /**
+     * The annotations; empty when there are none
+     */
+    200: Array<Annotation>;
+};
+
+export type ListAnnotationsResponse = ListAnnotationsResponses[keyof ListAnnotationsResponses];
+
+export type CreateAnnotationData = {
+    body: AnnotationCreate;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query?: never;
+    url: '/api/projects/{projectId}/annotations';
+};
+
+export type CreateAnnotationErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * `LOCKED`: the caller does not hold the project lock (see `Locked`), or
+     * `CRS_REQUIRED`: the position must be converted but neither the request
+     * nor the project has a CRS (the project has no tiles yet).
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type CreateAnnotationError = CreateAnnotationErrors[keyof CreateAnnotationErrors];
+
+export type CreateAnnotationResponses = {
+    /**
+     * Annotation created
+     */
+    201: Annotation;
+};
+
+export type CreateAnnotationResponse = CreateAnnotationResponses[keyof CreateAnnotationResponses];
+
+export type ExportAnnotationsData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque project ID
+         */
+        projectId: string;
+    };
+    query: {
+        format: 'kml' | 'csv';
+    };
+    url: '/api/projects/{projectId}/annotations/export';
+};
+
+export type ExportAnnotationsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ExportAnnotationsError = ExportAnnotationsErrors[keyof ExportAnnotationsErrors];
+
+export type ExportAnnotationsResponses = {
+    /**
+     * The file, as an attachment named `lazer_<project>_annotations.kml|csv`
+     */
+    200: string;
+};
+
+export type ExportAnnotationsResponse = ExportAnnotationsResponses[keyof ExportAnnotationsResponses];
+
+export type DeleteAnnotationData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque annotation ID
+         */
+        annotationId: string;
+    };
+    query?: never;
+    url: '/api/annotations/{annotationId}';
+};
+
+export type DeleteAnnotationErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type DeleteAnnotationError = DeleteAnnotationErrors[keyof DeleteAnnotationErrors];
+
+export type DeleteAnnotationResponses = {
+    /**
+     * Annotation deleted
+     */
+    204: void;
+};
+
+export type DeleteAnnotationResponse = DeleteAnnotationResponses[keyof DeleteAnnotationResponses];
+
+export type UpdateAnnotationData = {
+    body: AnnotationUpdate;
+    path: {
+        /**
+         * Opaque annotation ID
+         */
+        annotationId: string;
+    };
+    query?: never;
+    url: '/api/annotations/{annotationId}';
+};
+
+export type UpdateAnnotationErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type UpdateAnnotationError = UpdateAnnotationErrors[keyof UpdateAnnotationErrors];
+
+export type UpdateAnnotationResponses = {
+    /**
+     * The updated annotation
+     */
+    200: Annotation;
+};
+
+export type UpdateAnnotationResponse = UpdateAnnotationResponses[keyof UpdateAnnotationResponses];
 
 export type InspectFilesData = {
     body: InspectRequest;

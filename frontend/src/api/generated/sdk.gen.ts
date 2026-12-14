@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListPresenceData, ListPresenceErrors, ListPresenceResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, OrderProjectsData, OrderProjectsErrors, OrderProjectsResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, ReportPresenceData, ReportPresenceErrors, ReportPresenceResponses, SetProjectAppearanceData, SetProjectAppearanceErrors, SetProjectAppearanceResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
+import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateAnnotationData, CreateAnnotationErrors, CreateAnnotationResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeleteAnnotationData, DeleteAnnotationErrors, DeleteAnnotationResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, ExportAnnotationsData, ExportAnnotationsErrors, ExportAnnotationsResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListAnnotationsData, ListAnnotationsErrors, ListAnnotationsResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListPresenceData, ListPresenceErrors, ListPresenceResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, OrderProjectsData, OrderProjectsErrors, OrderProjectsResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, ReportPresenceData, ReportPresenceErrors, ReportPresenceResponses, SetProjectAppearanceData, SetProjectAppearanceErrors, SetProjectAppearanceResponses, UpdateAnnotationData, UpdateAnnotationErrors, UpdateAnnotationResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -622,6 +622,121 @@ export const buildSite = <ThrowOnError extends boolean = false>(options: Options
         }],
     url: '/api/sites/{siteId}/build',
     ...options
+});
+
+/**
+ * List the annotations of a project, oldest first
+ *
+ * Open to viewers.
+ */
+export const listAnnotations = <ThrowOnError extends boolean = false>(options: Options<ListAnnotationsData, ThrowOnError>): RequestResult<ListAnnotationsResponses, ListAnnotationsErrors, ThrowOnError> => (options.client ?? client).get<ListAnnotationsResponses, ListAnnotationsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/annotations',
+    ...options
+});
+
+/**
+ * Add an annotation (editor holding the lock)
+ *
+ * Give either `lon` and `lat` (a click on the map, WGS84) or `x` and `y`
+ * (a pick in 3D, in `crs`, by default the project CRS); `z` is optional
+ * with both. The server fills the other pair with pyproj (always x/y
+ * order) and stores both, so later changes of the project CRS do not move
+ * the annotation. Without a `crs` in the request and without a project
+ * CRS (no tiles yet) the answer is 409 `CRS_REQUIRED`. `siteId` must name
+ * a site of the project.
+ *
+ * A measurement is saved with `kind: line` or `kind: polygon` and its
+ * vertices in `points` ([x, y, z|null] in `crs`, picked in 3D) or
+ * `lonlat` (drawn on the map). The server converts every vertex, checks
+ * the shape, and computes the lengths, height differences, slopes,
+ * area and perimeter in the (projected) CRS.
+ *
+ */
+export const createAnnotation = <ThrowOnError extends boolean = false>(options: Options<CreateAnnotationData, ThrowOnError>): RequestResult<CreateAnnotationResponses, CreateAnnotationErrors, ThrowOnError> => (options.client ?? client).post<CreateAnnotationResponses, CreateAnnotationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/annotations',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Download the annotations as KML 2.2 or CSV
+ *
+ * Open to viewers. KML: a Document named after the project, one
+ * Placemark per annotation (name = title; a Point, a LineString or a
+ * Polygon whose outer LinearRing is closed and counter-clockwise). With a
+ * height at every vertex the shape is `altitudeMode absolute` at
+ * `lon,lat,z` (z above the survey's vertical datum, close to the mean sea
+ * level Google Earth uses; points are extruded to the ground); otherwise
+ * it is `clampToGround` with `tessellate 1` and `lon,lat,0`. Each has an
+ * HTML description with the measurements
+ * and their units, the note, x/y and z in the annotation's CRS, the
+ * attributes, author and time; the same values in ExtendedData). CSV:
+ * UTF-8 with a byte order mark, a header row `id,title,note,lon,lat,x,
+ * y,z,crs,site_id,created_by,created_at,kind,unit,length_2d,length_3d,
+ * height_diff,area,perimeter,wkt` (`wkt` in the annotation's CRS: POINT,
+ * LINESTRING or POLYGON, with Z when every vertex has a height) then one
+ * column per attribute key (union over the annotations, sorted; a key
+ * equal to a fixed column is prefixed with `attr_`). A project without
+ * annotations gives a valid empty file.
+ *
+ */
+export const exportAnnotations = <ThrowOnError extends boolean = false>(options: Options<ExportAnnotationsData, ThrowOnError>): RequestResult<ExportAnnotationsResponses, ExportAnnotationsErrors, ThrowOnError> => (options.client ?? client).get<ExportAnnotationsResponses, ExportAnnotationsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/projects/{projectId}/annotations/export',
+    ...options
+});
+
+/**
+ * Delete an annotation (editor holding the project lock)
+ */
+export const deleteAnnotation = <ThrowOnError extends boolean = false>(options: Options<DeleteAnnotationData, ThrowOnError>): RequestResult<DeleteAnnotationResponses, DeleteAnnotationErrors, ThrowOnError> => (options.client ?? client).delete<DeleteAnnotationResponses, DeleteAnnotationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/annotations/{annotationId}',
+    ...options
+});
+
+/**
+ * Change or move an annotation (editor holding the project lock)
+ *
+ * Only the fields sent change. `attributes` replaces the whole object;
+ * `note: null` and `attributes: null` clear them. A move (`lon`+`lat` or
+ * `x`+`y`, in the annotation's own CRS) recomputes the other pair and
+ * sets `z` to the value sent, or null; `z` alone changes only the height.
+ *
+ */
+export const updateAnnotation = <ThrowOnError extends boolean = false>(options: Options<UpdateAnnotationData, ThrowOnError>): RequestResult<UpdateAnnotationResponses, UpdateAnnotationErrors, ThrowOnError> => (options.client ?? client).patch<UpdateAnnotationResponses, UpdateAnnotationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/annotations/{annotationId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
