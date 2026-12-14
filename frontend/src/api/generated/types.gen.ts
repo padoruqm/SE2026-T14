@@ -2885,7 +2885,7 @@ export type ExportAnnotationsError = ExportAnnotationsErrors[keyof ExportAnnotat
 
 export type ExportAnnotationsResponses = {
     /**
-     * The file, as an attachment named `lazer_<project>_annotations.kml|csv`
+     * The file, as an attachment named `pce_<project>_annotations.kml|csv`
      */
     200: string;
 };

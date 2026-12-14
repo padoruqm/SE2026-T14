@@ -1377,10 +1377,10 @@ paths:
             enum: [kml, csv]
       responses:
         "200":
-          description: The file, as an attachment named `lazer_<project>_annotations.kml|csv`
+          description: The file, as an attachment named `pce_<project>_annotations.kml|csv`
           headers:
             Content-Disposition:
-              description: 'attachment; filename="lazer_<project>_annotations.kml"'
+              description: 'attachment; filename="pce_<project>_annotations.kml"'
               schema:
                 type: string
           content:
