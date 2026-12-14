@@ -3,8 +3,10 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, w
 import { RouterLink } from 'vue-router'
 
 import { useAuth } from '@/features/auth/useAuth'
+import { MeasureScene, MeasureToolPanel, useMeasureTool } from '@/features/measure'
 import { getProject, type Project } from '@/features/projects/api'
 import { editingProject } from '@/features/projects/editing'
+import { type ClassVisibility } from '@/features/viewer/classVisibility'
 import LockBanner from '@/features/projects/LockBanner.vue'
 import { useProjectLock } from '@/features/projects/useProjectLock'
 import { colorRamp, nextColorRamp } from '@/features/viewer/colorRamps'
@@ -46,21 +48,29 @@ import { useResizablePanel } from '@/shared/useResizablePanel'
 
 import { describeBuildFailure } from '@/shared/apiErrors'
 
-import type { SizeEstimate } from './api'
+import type { Site, SizeEstimate } from './api'
 import DisplayPanel from './DisplayPanel.vue'
 import EditorSidePanel, { EDITOR_TABS, type EditorTab } from './EditorSidePanel.vue'
 import HotkeyCheatSheet from './HotkeyCheatSheet.vue'
 import InfoPanel from './InfoPanel.vue'
 import PerfOverlay from './PerfOverlay.vue'
+import ShowClassesPanel from './ShowClassesPanel.vue'
 import StatusChip from './StatusChip.vue'
 import SiteBoxOverlay from './SiteBoxOverlay.vue'
 import { getSiteEstimate } from './api'
-import { tabHold } from './tabLock'
+import { tabHold, useTabHold } from './tabLock'
 import { bindPointSizeWheel, useHotkeys, type EditorActions, type Hotkey } from './hotkeys'
 import { autoBudgetReason, useSiteViews } from './siteViews'
 import { useSiteBuild } from './useSiteBuild'
 import { useSites } from './useSites'
 import CameraPanel from './CameraPanel.vue'
+import CutPanel from '@/features/editor-tools/CutPanel.vue'
+import FilterPanel from '@/features/editor-tools/FilterPanel.vue'
+import PolygonPanel from '@/features/editor-tools/PolygonPanel.vue'
+import RecipePanel from '@/features/editor-tools/RecipePanel.vue'
+import { useRecipe } from '@/features/editor-tools/useRecipe'
+import { overlapIsClass12 } from '@/features/editor-tools/classFilterBridge'
+import { useShownClassesStep } from '@/features/editor-tools/useShownClassesStep'
 
 const props = defineProps<{ id: string; siteId: string }>()
 
@@ -101,6 +111,8 @@ const layerLabel = computed(() => {
   const layerId = site.value?.layerId
   return project.value?.layers?.find((layer) => layer.id === layerId)?.label ?? null
 })
+// The dataset, the recipe and the measurements are in the site's CRS (its survey layer's).
+const crs = computed(() => site.value?.crs ?? project.value?.crs ?? null)
 
 const views = useSiteViews()
 const view = computed(() => views.get(props.siteId))
@@ -130,9 +142,25 @@ watch(
   { immediate: true },
 )
 
+// The recipe panels save after a short pause; the build must see the last edit.
+const recipeStore = useRecipe(() => props.siteId)
+
+// Why the last Build press did not start a build (the recipe edit could not be saved).
+const buildBlocked = ref<string | null>(null)
+watch(
+  () => props.siteId,
+  () => (buildBlocked.value = null),
+)
+
 async function startBuild(): Promise<void> {
   const current = site.value
   if (!current || readonly.value) return
+  buildBlocked.value = null
+  // A build reads the saved recipe: an edit that could not be saved must not be skipped.
+  if (!(await recipeStore.flush())) {
+    buildBlocked.value = `Build not started: ${recipeStore.error.value ?? 'the recipe could not be saved.'}`
+    return
+  }
   void builds.start(current.id)
 }
 
@@ -167,6 +195,13 @@ const sizeNote = computed(() => {
       }
 })
 
+// A saved recipe answers with the whole site (status stale or empty): show it at once.
+watch(recipeStore.lastSaved, (saved) => {
+  if (saved && saved.id === props.siteId && typeof saved.status === 'string') {
+    replace(saved as unknown as Site)
+  }
+})
+
 const buildLabel = computed(() => (site.value?.datasetId || failed.value ? 'Rebuild' : 'Build'))
 
 // One viewer at a time: the canvas is keyed by site and dataset, so another tab, or a
@@ -185,6 +220,7 @@ const stage = computed(() => {
 const stages = computed(() => (stage.value ? [stage.value] : []))
 
 const handle = shallowRef<PotreeViewerHandle | null>(null)
+const raw = computed(() => handle.value?.raw ?? null)
 const pointAttributes = ref<PointAttributeInfo[] | null>(null)
 const elevationBounds = ref<[number, number] | null>(null)
 const edlSupported = ref(true)
@@ -232,16 +268,33 @@ function usePreset(preset: CameraPreset): void {
   handle.value?.setPreset(preset)
 }
 
+const measureTool = useMeasureTool()
 // 3D view look: background (one for the app), classes shown (per site, display only), tilt.
 const sceneBackground = useSceneBackground()
 const stageTheme = computed(() => sceneTheme(sceneBackground.background.value))
 const classCounts = ref<ClassCounts | null>(null)
+const overlapAsClass12 = computed(() =>
+  overlapIsClass12((pointAttributes.value ?? []).map((attribute) => attribute.name)),
+)
+// The Filter tab offers to start from what Show classes shows.
+const shownClasses = useShownClassesStep(
+  () => props.siteId,
+  () => ({
+    visibility: view.value.classes,
+    counts: classCounts.value,
+    overlapAsClass12: overlapAsClass12.value,
+  }),
+)
 const hiddenClassCount = computed(() => {
   const classes = view.value.classes
   if (isAllVisible(classes)) return 0
   const present = presentClasses(classCounts.value)
   return present ? hiddenCount(classes, present) : classes.hidden.length
 })
+watch(
+  () => props.siteId,
+  () => measureTool.stop(),
+)
 
 const narrow = useMediaQuery(NARROW_VIEWPORT)
 const panelOpen = ref(!narrow.value)
@@ -250,6 +303,37 @@ watch(narrow, (isNarrow) => (panelOpen.value = !isNarrow))
 const panelTab = ref<EditorTab>('info')
 const statsOpen = ref(false)
 const cheatOpen = ref(false)
+
+// One tool owns the clicks of the 3D view (the viewer's picking service): measure, annotate
+// or polygon, named after its tab. Claiming displaces the previous owner, which cleans up.
+const pickOwner = ref<string | null>(null)
+watch(handle, (current, _previous, onCleanup) => {
+  pickOwner.value = current?.picking.owner ?? null
+  if (!current) return
+  const stop = current.picking.onOwnerChange((owner) => (pickOwner.value = owner))
+  onCleanup(() => void stop())
+})
+const toolsInUse = computed<EditorTab[]>(() =>
+  pickOwner.value ? [pickOwner.value as EditorTab] : [],
+)
+
+useTabHold('measure', () => measureTool.active.value, 'Stop measuring')
+
+// A picking tool lives on its tab: leaving the tab ends it and clears its drawing.
+watch(panelTab, (tab) => {
+  const picking = handle.value?.picking
+  if (picking?.owner && picking.owner !== tab) picking.releaseAll()
+})
+
+function onRecipeChanged(): void {
+  // The site is replaced from the PATCH answer (see recipeStore.lastSaved).
+}
+
+// While the Filter tab is open, the 3D view shows what its classes keep (pending or not).
+const filterPreview = shallowRef<ClassVisibility | null>(null)
+const shownClassVisibility = computed(() =>
+  panelTab.value === 'filter' && filterPreview.value ? filterPreview.value : view.value.classes,
+)
 
 // View toggles kept per browser: the site's bounding box.
 const showBox = ref(localStorage.getItem('pce.3d.siteBox') === '1')
@@ -478,12 +562,13 @@ const unavailableMessage = computed(() => {
               :settings="view.settings"
               :camera="view.camera"
               :background="sceneBackground.background.value"
-              :class-visibility="view.classes"
+              :class-visibility="shownClassVisibility"
               @ready="onReady($event, entry.siteId)"
               @loaded="onLoaded"
               @release="onRelease(entry.siteId, $event)"
               @class-counts="classCounts = $event"
             />
+            <MeasureScene :tool="measureTool" :handle="handle" :crs="crs" />
             <SiteBoxOverlay v-if="showBox && handle" :handle="handle" />
             <Transition name="feedback">
               <p
@@ -497,9 +582,16 @@ const unavailableMessage = computed(() => {
               </p>
             </Transition>
             <div v-if="handle" class="stage-legend">
+              <p
+                v-if="panelTab === 'filter' && filterPreview"
+                class="classes-chip filter-preview"
+                role="status"
+              >
+                Filter preview: only the classes the filter keeps are shown
+              </p>
               <ClassificationLegend
                 v-if="colorMode === 'classification'"
-                :visibility="view.classes"
+                :visibility="shownClassVisibility"
                 :counts="classCounts"
                 @update:visibility="views.update(siteId, { classes: $event })"
               />
@@ -636,6 +728,9 @@ const unavailableMessage = computed(() => {
                 <AppIcon name="help" /> Keys
               </button>
             </div>
+            <p v-if="buildBlocked" class="error-text" role="alert" data-testid="build-blocked">
+              {{ buildBlocked }}
+            </p>
             <p
               v-if="sizeNote && auth.isEditor.value && site.datasetId"
               class="size-note"
@@ -673,7 +768,7 @@ const unavailableMessage = computed(() => {
             </button>
           </div>
 
-          <EditorSidePanel v-model:tab="panelTab" class="aside-tabs">
+          <EditorSidePanel v-model:tab="panelTab" class="aside-tabs" :in-use="toolsInUse">
             <template #info>
               <InfoPanel :site="site" :layer-label="layerLabel" :estimate="estimate" />
             </template>
@@ -706,6 +801,59 @@ const unavailableMessage = computed(() => {
                 @update:point-size="views.update(siteId, { pointSize: $event })"
                 @update:background="sceneBackground.set($event)"
                 @change="changeSettings"
+              >
+                <ShowClassesPanel
+                  :visibility="view.classes"
+                  :counts="classCounts"
+                  :disabled="!handle"
+                  @update:visibility="views.update(siteId, { classes: $event })"
+                />
+              </DisplayPanel>
+            </template>
+            <template #measure>
+              <MeasureToolPanel
+                :tool="measureTool"
+                :crs="crs"
+                :readonly="readonly"
+                :ready="!!handle"
+              />
+            </template>
+            <template #cut>
+              <CutPanel
+                :site-id="siteId"
+                :project-id="id"
+                :viewer="raw"
+                :readonly="readonly"
+                @recipe-changed="onRecipeChanged"
+              />
+            </template>
+            <template #filter>
+              <FilterPanel
+                :site-id="siteId"
+                :project-id="id"
+                :viewer="raw"
+                :readonly="readonly"
+                :from-view="hiddenClassCount > 0 ? shownClasses.step.value.op : null"
+                @preview="filterPreview = $event"
+                @recipe-changed="onRecipeChanged"
+              />
+            </template>
+            <template #polygon>
+              <PolygonPanel
+                :site-id="siteId"
+                :project-id="id"
+                :viewer="raw"
+                :readonly="readonly"
+                @recipe-changed="onRecipeChanged"
+              />
+            </template>
+            <template #recipe>
+              <RecipePanel
+                :site-id="siteId"
+                :project-id="id"
+                :viewer="raw"
+                :readonly="readonly"
+                @recipe-changed="onRecipeChanged"
               />
             </template>
           </EditorSidePanel>
@@ -898,6 +1046,11 @@ const unavailableMessage = computed(() => {
   bottom: var(--space-3);
   left: var(--space-3);
   z-index: 2;
+}
+
+.filter-preview {
+  margin-bottom: var(--space-2);
+  border-color: var(--color-warning);
 }
 
 .classes-chip {
