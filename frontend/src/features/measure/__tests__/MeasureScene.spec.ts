@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 
+import type { Annotation, AnnotationCreate } from '@/features/annotations/api'
+import { annotation } from '@/features/annotations/__tests__/fixtures'
 import { fakePicking } from '@/features/viewer/__tests__/fakePicking'
 import type { PotreeViewerHandle } from '@/features/viewer/potreeViewer'
 
@@ -166,16 +168,19 @@ describe('MeasureScene', () => {
 
 describe('MeasureToolPanel', () => {
   function panel(tool: MeasureTool, readonly = false) {
+    const save = vi.fn<(input: AnnotationCreate) => Promise<Annotation>>(async (input) =>
+      annotation({ id: 'ann_new', title: input.title, kind: 'line' }),
+    )
     const wrapper = mount(MeasureToolPanel, {
-      props: { tool, crs: CRS, readonly },
+      props: { tool, crs: CRS, readonly, site: { id: 'site_1', crs: CRS }, save },
       attachTo: document.body,
     })
-    return { wrapper }
+    return { wrapper, save }
   }
 
-  it('shows the totals and every segment', async () => {
+  it('shows the totals and every segment, then saves the line in the site CRS', async () => {
     const tool = useMeasureTool('distance')
-    const { wrapper } = panel(tool)
+    const { wrapper, save } = panel(tool)
     await wrapper.find('[data-testid="measure-toggle"]').trigger('click')
     tool.add({ ...A, x: A.x + 0.00049 })
     tool.add(B)
@@ -187,9 +192,33 @@ describe('MeasureToolPanel', () => {
     expect(wrapper.find('[data-testid="measure-distance"]').text()).toContain('+30.00 m')
     const rows = wrapper.findAll('[data-testid="measure-segments"] tbody tr').map((r) => r.text())
     expect(rows[1]).toContain('+36.9° (+75.0 %)')
+
+    await wrapper.find('[data-testid="measure-save"]').trigger('click')
+    const dialog = document.body.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Distance 80.00 m (3D)')
+    const title = dialog.querySelector('input') as HTMLInputElement
+    title.value = 'Harbour wall'
+    title.dispatchEvent(new Event('input'))
+    ;(dialog.querySelector('button[type="submit"]') as HTMLButtonElement).click()
+    await flushPromises()
+
+    expect(save).toHaveBeenCalledWith({
+      title: 'Harbour wall',
+      attributes: { measure: 'distance' },
+      crs: CRS,
+      siteId: 'site_1',
+      kind: 'line',
+      points: [
+        [303000, 6161000, 2],
+        [303030, 6161000, 2],
+        [303030, 6161040, 32],
+      ],
+    })
+    expect(wrapper.text()).toContain('Saved “Harbour wall” as an annotation.')
+    expect(tool.vertices.value).toEqual([])
   })
 
-  it('shows a point with its class', async () => {
+  it('shows a point with its class and saves it as a point annotation', async () => {
     const tool = useMeasureTool('point')
     const { wrapper } = panel(tool)
     tool.start()
@@ -212,5 +241,6 @@ describe('MeasureToolPanel', () => {
     await nextTick()
     expect(wrapper.find('[data-testid="measure-area"]').text()).toContain('600.0 m²')
     expect(wrapper.find('[data-testid="measure-save"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('View only')
   })
 })

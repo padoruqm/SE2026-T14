@@ -1,5 +1,5 @@
 <script lang="ts">
-export type MapPanelTab = 'projects' | 'tiles' | 'sites' | 'inspect'
+export type MapPanelTab = 'projects' | 'tiles' | 'sites' | 'annotations' | 'inspect'
 </script>
 
 <script setup lang="ts">
@@ -20,6 +20,7 @@ const props = defineProps<{
   readonly: boolean
   highlightId: string | null
   loaded: boolean
+  annotationCount?: number
   /** The tabs shown, in order; the home map adds projects and inspect. */
   tabs?: MapPanelTab[]
   /** Counts of the extra tabs. */
@@ -49,10 +50,11 @@ const LABELS: Record<MapPanelTab, string> = {
   projects: 'Projects',
   tiles: 'Tiles',
   sites: 'Sites',
+  annotations: 'Annotations',
   inspect: 'Inspect',
 }
 const TABS = computed(() =>
-  (props.tabs ?? (['tiles', 'sites'] as MapPanelTab[])).map((id) => ({
+  (props.tabs ?? (['tiles', 'sites', 'annotations'] as MapPanelTab[])).map((id) => ({
     id,
     label: LABELS[id],
   })),
@@ -81,6 +83,7 @@ const counts = computed<Partial<Record<MapPanelTab, number>>>(() => ({
   ...props.extraCounts,
   tiles: tileCount.value,
   sites: props.sites.length,
+  annotations: props.annotationCount ?? 0,
 }))
 const active = computed(() => props.groups.find((group) => group.id === props.activeId) ?? null)
 
@@ -330,6 +333,17 @@ const toggle = (group: LayerGroup) => toggled.set(group.id, !isOpen(group))
           </div>
         </li>
       </ul>
+    </div>
+
+    <div
+      id="map-tabpanel-annotations"
+      role="tabpanel"
+      class="tab-panel"
+      aria-labelledby="map-tab-annotations"
+      :hidden="tab !== 'annotations'"
+    >
+      <p v-if="noProject" class="empty muted">Open a project to see and add its annotations.</p>
+      <slot v-else name="annotations" />
     </div>
 
     <div

@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import { AnnotationPanel, MapAnnotations, useAnnotations } from '@/features/annotations'
+import AnnotationMarkers from '@/features/annotations/AnnotationMarkers.vue'
 import { useAuth } from '@/features/auth/useAuth'
 import { createHttpMapApi } from '@/features/map/api'
 import BaseLayerSwitch from '@/features/map/BaseLayerSwitch.vue'
@@ -80,6 +82,14 @@ function navigate(
   else void router.push({ path: '/', query: next })
 }
 
+/** Drop the focus from the URL (in place: unselecting is not a step to go Back to). */
+function clearFocus(): void {
+  if (!route.query.focus) return
+  const rest = { ...route.query }
+  delete rest.focus
+  void router.replace({ path: '/', query: rest })
+}
+
 // ---- editing: one project at a time, only after Edit (looking never takes the lock) ----
 const editingId = editingProject
 watch(projectId, (id) => {
@@ -102,6 +112,10 @@ const { collection, loaded, loading, error, tiles, sites, reload } = useFootprin
   (id) => workspace.projects.value.find((p) => p.project.id === id)?.features ?? null,
 )
 const layerState = useLayers(collection)
+const annotations = useAnnotations(() => projectId.value)
+const siteNames = computed(() =>
+  Object.fromEntries(sites.value.map((site) => [site.id, site.name])),
+)
 
 // ---- map and panel ----
 const fmap = useTemplateRef('fmap')
@@ -118,7 +132,7 @@ const { width: panelWidth, startResize } = useResizablePanel('pce.map.panelWidth
 })
 const projectTab = ref<MapPanelTab>('tiles')
 const highlightId = ref<string | null>(null)
-const show = reactive({ tiles: true, sites: true })
+const show = reactive({ tiles: true, sites: true, annotations: true })
 
 // With a project open, the map shows that project only.
 const shownProjects = computed(() =>
@@ -127,6 +141,7 @@ const shownProjects = computed(() =>
     : workspace.projects.value.filter((p) => workspace.isVisible(p.project.id)),
 )
 const overviewProjects = computed(() => (projectId.value ? [] : shownProjects.value))
+const overviewAnnotations = computed(() => overviewProjects.value.flatMap((p) => p.rawAnnotations))
 const legend = shownProjects
 
 function fit(bounds: L.LatLngBounds | null | undefined): void {
@@ -197,7 +212,7 @@ function onMapClick(event: L.LeafletMouseEvent): void {
     pickTileAt(lng, lat)
     return
   }
-  if (drawing.value || inspectActive.value) return
+  if (drawing.value || annotating.value || inspectActive.value) return
   const { lat, lng } = event.latlng
   const inside = (ring: readonly (readonly number[])[] | undefined) =>
     !!ring && ringContains(ring, lng, lat)
@@ -292,12 +307,34 @@ function onMapClick(event: L.LeafletMouseEvent): void {
     .setContent(box)
     .openOn(leaflet.value!)
 }
-// Labels can be hidden without hiding what they name (tile outlines).
+function annotationPopup(id: string): void {
+  const entry = overviewProjects.value.find((p) => p.annotations.some((a) => a.id === id))
+  const note = entry?.annotations.find((a) => a.id === id)
+  if (!entry || !note || !note.lonlat.length) return
+  const projectIdOf = entry.project.id
+  const latlng = L.latLngBounds(ringToLatLngs(note.lonlat)).getCenter()
+  const box = document.createElement('div')
+  box.className = 'lz-pop'
+  box.append(
+    popupEntry(
+      note.title,
+      [`Annotation · ${entry.project.name}`, note.note].filter(Boolean),
+      [{ label: 'Go to', run: () => navigate(projectIdOf, `annotation:${id}`), primary: true }],
+      entry.color,
+    ),
+  )
+  L.popup({ maxWidth: 320, className: 'lz-popup' })
+    .setLatLng(latlng)
+    .setContent(box)
+    .openOn(leaflet.value!)
+}
+// Labels can be hidden without hiding what they name (tile outlines, annotation pins).
 const labels = reactive(
   JSON.parse(localStorage.getItem('pce.map.labels') ?? 'null') ?? {
     tiles: true,
+    annotations: true,
   },
-) as { tiles: boolean }
+) as { tiles: boolean; annotations: boolean }
 watch(labels, (value) => localStorage.setItem('pce.map.labels', JSON.stringify(value)))
 
 // The compass: the map turns with Shift + wheel or two fingers; a click puts north up again.
@@ -348,20 +385,41 @@ function applyFocus(): void {
     projectTab.value = kind === 'site' ? 'sites' : 'tiles'
     highlightId.value = id
     setTimeout(() => fmap.value?.focusFeature(id))
+  } else if (kind === 'annotation') {
+    if (!annotations.loaded.value || !loaded.value) return
+    fittedProject = projectId.value
+    projectTab.value = 'annotations'
+    setTimeout(() => annotations.select(id, { focus: true }))
   }
   appliedFocus = key
 }
-watch([focus, focusAgain, projectId, loaded, () => workspace.loaded.value, leaflet], applyFocus)
+watch(
+  [
+    focus,
+    focusAgain,
+    projectId,
+    loaded,
+    () => annotations.loaded.value,
+    () => workspace.loaded.value,
+    leaflet,
+  ],
+  applyFocus,
+)
 // `?tab=` from the old pages' redirects.
 watch(
   () => query('tab'),
   (tab) => {
-    if (['tiles', 'sites'].includes(tab)) projectTab.value = tab as MapPanelTab
+    if (['tiles', 'sites', 'annotations'].includes(tab)) projectTab.value = tab as MapPanelTab
   },
   { immediate: true },
 )
 watch(projectId, () => {
   if (!focus.value && !query('tab')) projectTab.value = 'tiles'
+})
+watch(annotations.selectedId, (id, previous) => {
+  if (id) projectTab.value = 'annotations'
+  // Unselecting the focused annotation drops the focus (not a reload that forgot another one).
+  else if (previous && focus.value === `annotation:${previous}`) clearFocus()
 })
 
 // ---- search ----
@@ -376,7 +434,7 @@ const hits = computed<Hit[]>(() => {
   const q = search.value.trim().toLowerCase()
   if (q.length < 2) return []
   const out: Hit[] = []
-  for (const { project, features } of workspace.projects.value) {
+  for (const { project, features, annotations: notes } of workspace.projects.value) {
     if (project.name.toLowerCase().includes(q))
       out.push({ label: project.name, detail: 'Project', project: project.id })
     for (const f of features) {
@@ -389,6 +447,14 @@ const hits = computed<Hit[]>(() => {
           focus: `${p.kind}:${p.id}`,
         })
     }
+    for (const a of notes)
+      if (a.title.toLowerCase().includes(q))
+        out.push({
+          label: a.title,
+          detail: `Annotation · ${project.name}`,
+          project: project.id,
+          focus: `annotation:${a.id}`,
+        })
   }
   return out.slice(0, 40)
 })
@@ -401,6 +467,7 @@ function pickHit(hit: Hit): void {
 const inspectActive = ref(false)
 const inspectTarget = ref<string | null>(null)
 const drawing = ref(false)
+const annotating = ref(false)
 const task = computed(() =>
   inspectActive.value
     ? 'inspect'
@@ -410,7 +477,9 @@ const task = computed(() =>
         ? 'tiles'
         : enteringBox.value
           ? 'coords'
-          : null,
+          : annotating.value
+            ? 'annotate'
+            : null,
 )
 
 // Drawing: clicks near a tile corner land on it (off by default, remembered per browser).
@@ -665,6 +734,7 @@ function siteFromTile(tileId: string): void {
       ? ring.slice(0, -1)
       : ring
   drawing.value = false
+  annotating.value = false
   pending.value = open
   pendingLayerId.value = feature.properties.layerId
   pendingName.value = tileCode(feature.properties.name)
@@ -674,6 +744,7 @@ function siteFromTile(tileId: string): void {
 
 function startDrawing(): void {
   if (!canEdit.value) return
+  annotating.value = false
   drawing.value = true
 }
 function onDraw(polygon: LonLat[]): void {
@@ -814,6 +885,7 @@ async function onUploaded(id: string): Promise<void> {
 watch(canEdit, (can) => {
   if (can) return
   drawing.value = false
+  annotating.value = false
   enteringBox.value = false
   stopPickingTiles()
   nameDialog.value = null
@@ -829,6 +901,7 @@ watch(notice, (message) => {
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   drawing.value = false
+  annotating.value = false
   enteringBox.value = false
   stopPickingTiles()
 }
@@ -847,7 +920,10 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="home">
-    <div class="map-stage" :class="{ 'hide-tile-labels': !labels.tiles }">
+    <div
+      class="map-stage"
+      :class="{ 'hide-tile-labels': !labels.tiles, 'hide-ann-labels': !labels.annotations }"
+    >
       <FootprintMap
         ref="fmap"
         :collection="collection"
@@ -865,6 +941,20 @@ onBeforeUnmount(() => {
         @draw-end="drawing = false"
       />
       <OverviewLayer :map="leaflet" :projects="overviewProjects" :show="show" />
+      <AnnotationMarkers
+        v-if="!projectId && show.annotations"
+        :map="leaflet"
+        :annotations="overviewAnnotations"
+        @select="annotationPopup"
+      />
+      <MapAnnotations
+        v-if="projectId"
+        v-model:adding="annotating"
+        :map="leaflet"
+        :store="annotations"
+        :readonly="!canEdit"
+        :site-names="siteNames"
+      />
 
       <button
         type="button"
@@ -897,6 +987,14 @@ onBeforeUnmount(() => {
             @click="labels.tiles = !labels.tiles"
           >
             <MapIcon name="grid" /> Tile codes
+          </button>
+          <button
+            type="button"
+            :aria-pressed="labels.annotations"
+            title="Show or hide the annotation names (the pins stay)"
+            @click="labels.annotations = !labels.annotations"
+          >
+            <MapIcon name="tag" /> Names
           </button>
         </div>
         <BaseLayerSwitch v-model="baseLayer" />
@@ -1029,6 +1127,11 @@ onBeforeUnmount(() => {
           </button>
           <button type="button" @click="stopPickingTiles">Cancel</button>
         </div>
+      </div>
+      <div v-else-if="task === 'annotate'" class="pane task">
+        <h2>Add an annotation</h2>
+        <p>Click the map where the annotation goes.</p>
+        <button type="button" @click="annotating = false">Cancel</button>
       </div>
 
       <template v-if="!task">
@@ -1168,6 +1271,9 @@ onBeforeUnmount(() => {
             </button>
             <span v-if="!canEdit" class="muted">Press Edit to use these.</span>
           </div>
+          <p v-if="tiles.length" class="muted hint">
+            Annotations are added in a site's 3D view, where their height is picked too.
+          </p>
           <details v-if="auth.isEditor.value && open" class="manage-project">
             <summary>Manage project</summary>
             <ProjectManage
@@ -1180,7 +1286,7 @@ onBeforeUnmount(() => {
           <MapSidePanel
             v-model:tab="projectTab"
             embedded
-            :tabs="['tiles', 'sites']"
+            :tabs="['tiles', 'sites', 'annotations']"
             :groups="layerState.groups.value"
             :active-id="layerState.activeId.value"
             :notice="layerState.notice.value"
@@ -1188,6 +1294,7 @@ onBeforeUnmount(() => {
             :readonly="!canEdit"
             :highlight-id="highlightId"
             :loaded="loaded"
+            :annotation-count="annotations.items.value.length"
             @focus="fmap?.focusFeature($event)"
             @select-layer="selectLayer"
             @open="open3d(projectId, $event)"
@@ -1198,7 +1305,16 @@ onBeforeUnmount(() => {
             @copy-site="copySite"
             @remove-tile="askDeleteTile"
             @hover="highlightId = $event"
-          />
+          >
+            <template #annotations>
+              <AnnotationPanel
+                :store="annotations"
+                :project-id="projectId"
+                :readonly="!canEdit"
+                :site-names="siteNames"
+              />
+            </template>
+          </MapSidePanel>
         </div>
 
         <!-- Home: every project -->
@@ -1207,7 +1323,7 @@ onBeforeUnmount(() => {
             v-model="search"
             class="search"
             type="search"
-            placeholder="Search projects, sites and tiles"
+            placeholder="Search projects, sites, tiles and annotations"
             aria-label="Search"
           />
           <ul v-if="search.trim().length >= 2" class="hits" aria-label="Search results">
@@ -1224,6 +1340,7 @@ onBeforeUnmount(() => {
               <legend>Show on the map</legend>
               <label><input v-model="show.tiles" type="checkbox" /> Tiles</label>
               <label><input v-model="show.sites" type="checkbox" /> Sites</label>
+              <label><input v-model="show.annotations" type="checkbox" /> Annotations</label>
             </fieldset>
             <h2>Projects</h2>
             <ProjectsPanel
@@ -1327,11 +1444,22 @@ onBeforeUnmount(() => {
   border-color: var(--color-accent);
   color: var(--color-accent);
 }
-.map-stage.hide-tile-labels :deep(.lz-tile-label) {
+.map-stage.hide-tile-labels :deep(.lz-tile-label),
+.map-stage.hide-ann-labels :deep(.ann-name) {
   display: none;
 }
 .label-toggles {
   display: inline-flex;
+}
+.label-toggles button {
+  border-radius: 0;
+}
+.label-toggles button:first-child {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.label-toggles button:last-child {
+  margin-left: -1px;
+  border-radius: 0 var(--radius) var(--radius) 0;
 }
 .compass {
   position: absolute;
@@ -1646,6 +1774,9 @@ onBeforeUnmount(() => {
   .map-controls {
     left: 56px;
   }
+}
+.hint {
+  margin: 0;
 }
 .here-now {
   display: flex;

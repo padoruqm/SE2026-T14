@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
+import type { Annotation, AnnotationCreate } from '@/features/annotations/api'
+import AnnotationDialog from '@/features/annotations/AnnotationDialog.vue'
+import {
+  annotationErrorField,
+  describeAnnotationError,
+  type AnnotationField,
+} from '@/features/annotations/errors'
+import type { DraftValues } from '@/features/annotations/form'
 import { CLASSIFICATION_LEGEND } from '@/features/viewer/classificationLegend'
 
+import { measurementAnnotationInput } from './saveInput'
 import {
   distanceUnit,
   formatArea,
@@ -20,13 +29,18 @@ const props = withDefaults(
     crs: string | null
     /** Viewers (and editors without the lock) measure but cannot save. */
     readonly: boolean
+    /** The site the measurement is in; null until it is known. */
+    site?: { id: string; crs: string } | null
+    /** Saves the annotation (the annotation store's create). */
+    save?: ((input: AnnotationCreate) => Promise<Annotation>) | null
     /** False until the cloud is on screen. */
     ready?: boolean
   }>(),
-  { ready: true },
+  { site: null, save: null, ready: true },
 )
 
-const { active, mode, vertices, finished, point, polyline, polygon, canFinish } = props.tool
+const { active, mode, vertices, finished, point, polyline, polygon, savable, canFinish } =
+  props.tool
 
 const MODES: { id: MeasureMode; label: string; hint: string }[] = [
   { id: 'point', label: 'Point', hint: 'Coordinates and attributes of one point' },
@@ -67,6 +81,111 @@ const instruction = computed(() => {
     ? 'Click the corners of the area in the 3D view.'
     : 'Click the first point, press Enter or double-click to close the area.'
 })
+
+// Saving: the same dialog as any annotation, with what was measured above the form.
+const saving = ref<{ mode: MeasureMode; vertices: typeof vertices.value; summary: string } | null>(
+  null,
+)
+const busy = ref(false)
+const error = ref<string | null>(null)
+const errorField = ref<AnnotationField | null>(null)
+const notice = ref<string | null>(null)
+const canSave = computed(
+  () => !props.readonly && !!props.save && !!props.site && savable.value && !unit.value.geographic,
+)
+
+function summary(): string {
+  const crs = props.site?.crs ?? props.crs ?? ''
+  if (mode.value === 'point' && point.value) {
+    const p = point.value
+    return `Point at E ${p.x.toFixed(2)} N ${p.y.toFixed(2)} z ${p.z.toFixed(2)} (${crs}).`
+  }
+  if (mode.value === 'distance' && polyline.value) {
+    return `Distance ${length(polyline.value.length3d)} (3D), ${length(polyline.value.length2d)} horizontal, ${vertices.value.length} points (${crs}). The server checks the values.`
+  }
+  if (polygon.value) {
+    return `Area ${formatArea(polygon.value.area, props.crs)}, perimeter ${length(polygon.value.perimeter)}, ${vertices.value.length} corners (${crs}). The server checks the values.`
+  }
+  return ''
+}
+
+function openSave(): void {
+  if (!canSave.value) return
+  error.value = null
+  errorField.value = null
+  saving.value = { mode: mode.value, vertices: vertices.value, summary: summary() }
+}
+
+async function submit(values: DraftValues): Promise<void> {
+  const target = saving.value
+  if (!target || !props.save || !props.site || busy.value) return
+  busy.value = true
+  error.value = null
+  try {
+    const created = await props.save(
+      measurementAnnotationInput(target.mode, target.vertices, props.site, values),
+    )
+    saving.value = null
+    notice.value = `Saved “${created.title}” as an annotation.`
+    props.tool.clear()
+  } catch (failure) {
+    error.value = describeAnnotationError(failure)
+    errorField.value = annotationErrorField(failure)
+  } finally {
+    busy.value = false
+  }
+}
+
+// Quick points: each picked point is saved at once under a numbered name (Survey#0, Survey#1…).
+const quick = ref(false)
+const quickName = ref('Point#1')
+const quickError = ref<string | null>(null)
+const quickCount = ref(0)
+
+/** `Survey#7` → `Survey#8` (zero padding kept: `P#09` → `P#10`); a name without #N gets #1. */
+function nextName(name: string): string {
+  const match = /^(.*#)(\d+)$/.exec(name.trim())
+  if (!match) return `${name.trim()}#1`
+  const [, prefix, digits] = match as unknown as [string, string, string]
+  return prefix + String(Number(digits) + 1).padStart(digits.length, '0')
+}
+const quickTitle = computed(() =>
+  /#\d+$/.test(quickName.value.trim()) ? quickName.value.trim() : `${quickName.value.trim()}#1`,
+)
+
+async function quickSave(): Promise<void> {
+  const picked = point.value
+  if (!quick.value || !picked || !props.save || !props.site || !canSave.value || busy.value) return
+  const title = quickTitle.value
+  if (!quickName.value.trim()) return
+  busy.value = true
+  quickError.value = null
+  try {
+    const created = await props.save(
+      measurementAnnotationInput('point', vertices.value, props.site, {
+        title,
+        note: null,
+        attributes: null,
+      }),
+    )
+    quickCount.value += 1
+    notice.value = `Saved “${created.title}”.`
+    quickName.value = nextName(title)
+  } catch (failure) {
+    quickError.value = describeAnnotationError(failure)
+  } finally {
+    busy.value = false
+  }
+}
+watch(point, (picked, previous) => {
+  if (picked && picked !== previous && mode.value === 'point') void quickSave()
+})
+
+watch([mode, active], () => (notice.value = null))
+watch(
+  () => props.readonly,
+  (readonly) => readonly && !busy.value && (saving.value = null),
+)
 </script>
 
 <template>
@@ -196,6 +315,63 @@ const instruction = computed(() => {
       </button>
       <button type="button" @click="tool.clear()">Clear <kbd>Esc</kbd></button>
     </div>
+
+    <section
+      v-if="mode === 'point' && !readonly && save"
+      class="quick"
+      aria-labelledby="quick-heading"
+      data-testid="measure-quick"
+    >
+      <h3 id="quick-heading">Quick point annotations</h3>
+      <label class="check">
+        <input v-model="quick" type="checkbox" :disabled="unit.geographic" />
+        Save every picked point as an annotation
+      </label>
+      <label class="field">
+        <span>Name</span>
+        <input v-model="quickName" type="text" maxlength="120" placeholder="Survey#0" />
+      </label>
+      <p class="muted small">
+        End the name with <strong>#</strong> and a number, for example <code>Survey#0</code>. With
+        the box ticked, each point you click is saved at once as <code>Survey#0</code>, the next as
+        <code>Survey#1</code>, then <code>Survey#2</code>…: the number goes up by one after every
+        save, and the field always shows the name the next point gets. A name without
+        <code>#number</code> starts at <code>#1</code>. Each saved point keeps its x, y, z.
+      </p>
+      <p v-if="quick" class="small" role="status">
+        Next: <strong>{{ quickTitle }}</strong>
+        <template v-if="quickCount"> · {{ quickCount }} saved this time</template>
+      </p>
+      <p v-if="quickError" class="warning small" role="alert">{{ quickError }}</p>
+    </section>
+
+    <template v-if="active && finished && !(mode === 'point' && quick)">
+      <button
+        v-if="!readonly && save"
+        type="button"
+        class="primary"
+        :disabled="!canSave"
+        data-testid="measure-save"
+        @click="openSave"
+      >
+        Save as annotation
+      </button>
+      <p v-else class="muted small">View only: measurements are not saved.</p>
+    </template>
+    <p v-if="notice" class="success small" role="status">{{ notice }}</p>
+
+    <Teleport to="body">
+      <AnnotationDialog
+        v-if="saving"
+        mode="create"
+        :measurement="saving.summary"
+        :busy="busy"
+        :error="error"
+        :error-field="errorField"
+        @submit="submit"
+        @close="busy || (saving = null)"
+      />
+    </Teleport>
   </section>
 </template>
 
