@@ -13,7 +13,6 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/features/editor/EditorPage.vue'),
     props: true,
   },
-  { path: '/admin', name: 'admin', component: () => import('@/features/admin/AdminPage.vue') },
   // An export's own file in 3D, read-only (orphans too).
   {
     path: '/exports/:id',

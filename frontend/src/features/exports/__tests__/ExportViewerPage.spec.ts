@@ -9,6 +9,7 @@ vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>()
   return { ...actual, getExport: vi.fn<typeof actual.getExport>() }
 })
+vi.mock('@/features/viewer/checkWebGL', () => ({ checkWebGL: () => true }))
 
 const getExportMock = vi.mocked(getExport)
 

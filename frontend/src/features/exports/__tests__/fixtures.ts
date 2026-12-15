@@ -7,7 +7,7 @@ export function exportRecord(overrides: Partial<ExportRecord> = {}): ExportRecor
     projectId: 'prj_1',
     projectName: 'Kiama',
     siteId: 'site_1',
-    siteName: 'Harbour',
+    siteName: 'Beach',
     filename: 'Kiama_Harbour_20261202-090000.laz',
     format: 'laz',
     sizeBytes: 1_258_291,
@@ -21,9 +21,13 @@ export function exportRecord(overrides: Partial<ExportRecord> = {}): ExportRecor
     createdBy: 'editor',
     createdAt: '2026-12-02T09:00:00Z',
     downloadUrl: `/api/exports/${id}/download`,
+    viewerUrl: `/api/exports/${id}/viewer/metadata.json`,
     ...overrides,
   }
+
 }
+
+export const exportFixture = exportRecord
 
 /** Three exports of two projects, newest first. */
 export const RECORDS: ExportRecord[] = [
