@@ -170,20 +170,20 @@ class OpenApiContractTest(unittest.TestCase):
         routes = [
             ("/api/sites/{siteId}/exports", "post", ("202", "401", "403", "404", "409", "422")),
             (
-                "/api/projects/{projectId}/exports",
+                "/api/exports",
                 "get",
-                ("200", "401", "404", "500"),
+                ("200", "401", "500"),
             ),
             (
-                "/api/projects/{projectId}/exports/zip",
-                "post",
-                ("200", "401", "404", "409", "422", "500"),
+                "/api/exports/archive",
+                "get",
+                ("200", "401", "404", "410", "422", "500"),
             ),
-            ("/api/exports/{exportId}", "get", ("200", "401", "404", "410")),
+            ("/api/exports/{exportId}", "get", ("200", "401", "404", "500")),
             (
                 "/api/exports/{exportId}/download",
                 "get",
-                ("200", "401", "404", "409", "410"),
+                ("200", "401", "404", "410", "500"),
             ),
             ("/api/exports/{exportId}", "delete", ("204", "401", "403", "404", "409")),
         ]

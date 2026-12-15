@@ -106,6 +106,7 @@ class ExportUpdate(BaseModel):
 _READ_ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorResponse, "description": "No valid session"},
     404: {"model": ErrorResponse, "description": "Export not found"},
+    500: {"model": ErrorResponse, "description": "Unexpected server error"},
 }
 _WRITE_ERRORS: dict[int | str, dict[str, Any]] = {
     **_READ_ERRORS,
@@ -146,7 +147,11 @@ def _editable(db: sqlite3.Connection, clock: Clock, user: User, export_id: str) 
     return export
 
 
-@router.get("/exports", response_model=list[ExportResponse], responses={401: _READ_ERRORS[401]})
+@router.get(
+    "/exports",
+    response_model=list[ExportResponse],
+    responses={401: _READ_ERRORS[401], 500: _READ_ERRORS[500]},
+)
 def list_exports(
     request: Request,
     projectId: str | None = None,
