@@ -113,7 +113,13 @@ watch(
         title="3D view is not available"
         message="Your browser could not start WebGL, which the viewer needs. Turn on hardware acceleration or try another browser."
       />
-      <ErrorState v-else-if="error" title="Cannot show this export" :message="error">
+      <ErrorState
+        v-else-if="error"
+        title="Cannot show this export"
+        :message="error"
+        retryable
+        @retry="load"
+      >
         <RouterLink class="button-link" to="/?view=exports">
           <AppIcon name="map" /> Back to the exports
         </RouterLink>
