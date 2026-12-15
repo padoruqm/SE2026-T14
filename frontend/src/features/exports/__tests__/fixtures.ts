@@ -24,7 +24,6 @@ export function exportRecord(overrides: Partial<ExportRecord> = {}): ExportRecor
     viewerUrl: `/api/exports/${id}/viewer/metadata.json`,
     ...overrides,
   }
-
 }
 
 export const exportFixture = exportRecord

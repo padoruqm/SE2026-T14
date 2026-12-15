@@ -1554,6 +1554,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: "#/components/responses/InternalError"
 
   /api/exports/{exportId}:
     get:

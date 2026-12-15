@@ -3152,6 +3152,10 @@ export type DownloadArchiveErrors = {
      * Validation Error
      */
     422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
 };
 
 export type DownloadArchiveError = DownloadArchiveErrors[keyof DownloadArchiveErrors];
