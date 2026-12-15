@@ -161,6 +161,20 @@ export async function fakeBackend(
       }
 
       if (pathname === '/api/limits') return reply({ maxUploadBytes: 536_870_912 })
+      if (pathname === '/api/exports' && method === 'GET') {
+        const url = new URL(request.url())
+        const projectId = url.searchParams.get('projectId')
+        const siteId = url.searchParams.get('siteId')
+        const includeHidden = editor && url.searchParams.get('includeHidden') === 'true'
+        return reply(
+          EXPORTS.filter(
+            (record) =>
+              (!projectId || record.projectId === projectId) &&
+              (!siteId || record.siteId === siteId) &&
+              (includeHidden || record.hidden !== true),
+          ),
+        )
+      }
       if (pathname === '/api/inspect' && method === 'POST') {
         const { files } = request.postDataJSON() as { files: unknown[] }
         return reply({
@@ -185,7 +199,6 @@ export async function fakeBackend(
         const base = `/api/projects/${known.id}`
         if (pathname === base) return reply(known)
         if (pathname === `${base}/annotations`) return reply([])
-        if (pathname === `${base}/exports`) return reply(EXPORTS)
         if (pathname === `${base}/footprints`) {
           return reply(
             known.id === PROJECT_ID ? footprints() : { type: 'FeatureCollection', features: [] },
