@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDate } from '@/features/annotations/format'
 import { describeCrs } from '@/features/map/layers'
 import MetadataPanel from '@/features/viewer/MetadataPanel.vue'
 import { formatPointCount } from '@/features/viewer/formatMetadata'
@@ -7,13 +8,6 @@ import type { SizeEstimate, Site } from './api'
 import StatusChip from './StatusChip.vue'
 
 import { describeBuildFailure } from '@/shared/apiErrors'
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
-function formatDate(iso: string): string {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : dateFormat.format(date)
-}
 
 withDefaults(
   defineProps<{ site: Site; layerLabel?: string | null; estimate?: SizeEstimate | null }>(),

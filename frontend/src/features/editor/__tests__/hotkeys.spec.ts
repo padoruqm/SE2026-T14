@@ -12,8 +12,10 @@ import {
   type Hotkey,
 } from '../hotkeys'
 
-function fakeActions(flying = false): EditorActions {
+function fakeActions(annotate = true, flying = false): EditorActions {
   return {
+    toggleAnnotate: vi.fn<() => void>(),
+    canAnnotate: () => annotate,
     resetView: vi.fn<() => void>(),
     setPreset: vi.fn<EditorActions['setPreset']>(),
     toggleProjection: vi.fn<() => void>(),
@@ -22,11 +24,13 @@ function fakeActions(flying = false): EditorActions {
     cycleColorMode: vi.fn<() => void>(),
     stepTab: vi.fn<EditorActions['stepTab']>(),
     toggleSiteBox: vi.fn<() => void>(),
+    toggleAnnotationLabels: vi.fn<() => void>(),
     toggleEdl: vi.fn<() => void>(),
     toggleStats: vi.fn<() => void>(),
     toggleCheatSheet: vi.fn<() => void>(),
     stepPointSize: vi.fn<EditorActions['stepPointSize']>(),
     stepPointBudget: vi.fn<EditorActions['stepPointBudget']>(),
+    toggleAnnotations: vi.fn<EditorActions['toggleAnnotations']>(),
     cycleColorRamp: vi.fn<EditorActions['cycleColorRamp']>(),
     cycleBackground: vi.fn<() => void>(),
   }
@@ -72,6 +76,18 @@ describe('useHotkeys', () => {
     expect(actions.toggleEdl).toHaveBeenCalledOnce()
     expect(actions.toggleProjection).toHaveBeenCalledOnce()
     expect(actions.toggleStats).toHaveBeenCalledOnce()
+  })
+
+  it('arms the annotation picking with N only when the editor may annotate', async () => {
+    const editor = fakeActions(true)
+    setup(editor)
+    await press('n')
+    expect(editor.toggleAnnotate).toHaveBeenCalledOnce()
+
+    const viewer = fakeActions(false)
+    setup(viewer)
+    await press('n')
+    expect(viewer.toggleAnnotate).not.toHaveBeenCalled()
   })
 
   it('cycles the background with B', async () => {
@@ -134,7 +150,7 @@ describe('useHotkeys', () => {
 
   it('skips a hotkey whose condition is false', async () => {
     // Flying, R moves the camera up instead of resetting the view.
-    const actions = fakeActions(true)
+    const actions = fakeActions(true, true)
     setup(actions)
 
     await press('r')
@@ -238,6 +254,7 @@ describe('cheatSheet', () => {
         '2',
         '3',
         'e',
+        'n',
         'p',
         'b',
         'c',
@@ -245,6 +262,7 @@ describe('cheatSheet', () => {
         'z',
         'k',
         'x',
+        'l',
         '[',
         ']',
       ]),

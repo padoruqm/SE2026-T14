@@ -35,13 +35,19 @@ class ProjectStatsTest(SiteApiCase):
         projects = (client or self.vera).get("/api/projects").json()
         return next(p for p in projects if p["id"] == self.project_id)
 
-    def test_stats_count_points_area_and_sites(self) -> None:
+    def test_stats_count_points_area_sites_and_annotations(self) -> None:
         ready = self.new_site("Ready")["id"]
         self.assertEqual("succeeded", self.build(ready)["state"])
         stale = self.new_site("Stale", [[x, y + 1] for x, y in SITE])["id"]
         self.assertEqual("succeeded", self.build(stale)["state"])
         self.patch(stale, recipe={"version": 1, "ops": [CLASS_FILTER]})
         self.new_site("Empty", [[x, y + 2] for x, y in SITE])
+        for title in ("Outfall", "Rock shelf"):
+            self.clock.advance(60)
+            response = self.alice.post(
+                f"{self.url}/annotations", json={"title": title, "x": 300_050.0, "y": 6_160_010.0}
+            )
+            self.assertEqual(201, response.status_code, response.text)
 
         for client in (self.vera, self.alice):
             stats = self._project(client)["stats"]
@@ -54,8 +60,10 @@ class ProjectStatsTest(SiteApiCase):
                     {"empty": 1, "building": 0, "ready": 1, "stale": 1, "failed": 0},
                     stats["siteStatusCounts"],
                 )
+                self.assertEqual(2, stats["annotationCount"])
+                self.assertEqual("2026-12-02T10:02:00.000Z", stats["lastActivityAt"])
 
-    def test_last_activity_follows_tiles_and_sites(self) -> None:
+    def test_last_activity_follows_tiles_sites_and_annotations(self) -> None:
         start = self._project()["stats"]["lastActivityAt"]
         self.assertEqual("2026-12-02T10:00:00.000Z", start)
 
@@ -65,6 +73,13 @@ class ProjectStatsTest(SiteApiCase):
         self.clock.advance(10)
         self.assertEqual("succeeded", self.build(site)["state"])
         self.assertEqual("2026-12-02T10:00:20.000Z", self._project()["stats"]["lastActivityAt"])
+        self.clock.advance(10)
+        annotation = self.alice.post(
+            f"{self.url}/annotations", json={"title": "Pin", "x": 300_050.0, "y": 6_160_010.0}
+        ).json()
+        self.clock.advance(10)
+        self.alice.patch(f"/api/annotations/{annotation['id']}", json={"title": "Pin 2"})
+        self.assertEqual("2026-12-02T10:00:40.000Z", self._project()["stats"]["lastActivityAt"])
 
     def test_the_thumbnail_has_every_tile_and_site_outline(self) -> None:
         site = self.new_site("Beach")

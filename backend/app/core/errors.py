@@ -64,6 +64,18 @@ class CrsRequiredError(AppError):
     )
 
 
+class ProjectCrsRequiredError(AppError):
+    """A position must be converted but neither the request nor the project
+    names a CRS (the project has no tiles yet)."""
+
+    status_code = 409
+    code = "CRS_REQUIRED"
+    message = (
+        "The project has no coordinate system yet: upload a tile first, or give "
+        "the CRS of the position"
+    )
+
+
 class NotFoundError(AppError):
     status_code = 404
     code = "NOT_FOUND"

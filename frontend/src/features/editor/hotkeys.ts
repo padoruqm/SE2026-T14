@@ -18,6 +18,10 @@ export interface EditorActions {
   stepTab(direction: 1 | -1): void
   /** The bounding box of the site's cloud on or off. */
   toggleSiteBox(): void
+  /** Annotation names in the 3D view on or off (the pins stay). */
+  toggleAnnotationLabels(): void
+  /** Annotations (pins, lines, areas and their names) in the 3D view on or off. */
+  toggleAnnotations(): void
   toggleEdl(): void
   toggleStats(): void
   toggleCheatSheet(): void
@@ -25,6 +29,10 @@ export interface EditorActions {
   stepPointSize(direction: 1 | -1): void
   /** The next point budget up (1) or down (-1). */
   stepPointBudget(direction: 1 | -1): void
+  /** Arm (or cancel) picking a point of the cloud for a new annotation. */
+  toggleAnnotate(): void
+  /** False for viewers, without the lock, or before the cloud is on screen. */
+  canAnnotate(): boolean
   /** Dark gradient, light gradient, black, light grey, white. */
   cycleBackground(): void
   /** The next colour ramp of Elevation (switching to Elevation colours). */
@@ -71,6 +79,22 @@ export const HOTKEYS: readonly Hotkey[] = [
     label: 'Site bounding box on or off',
     group: 'Display',
     run: (actions) => actions.toggleSiteBox(),
+  },
+  {
+    id: 'annotations',
+    keys: 'h',
+    display: 'H',
+    label: 'Annotations on or off',
+    group: 'Display',
+    run: (actions) => actions.toggleAnnotations(),
+  },
+  {
+    id: 'annotation-labels',
+    keys: 'l',
+    display: 'L',
+    label: 'Annotation names on or off',
+    group: 'Display',
+    run: (actions) => actions.toggleAnnotationLabels(),
   },
   {
     id: 'tab-previous',
@@ -178,6 +202,15 @@ export const HOTKEYS: readonly Hotkey[] = [
     label: 'Next background',
     group: 'Display',
     run: (actions) => actions.cycleBackground(),
+  },
+  {
+    id: 'annotate',
+    keys: 'n',
+    display: 'N',
+    label: 'Annotate: click a point (Esc cancels)',
+    group: 'Tools',
+    when: (actions) => actions.canAnnotate(),
+    run: (actions) => actions.toggleAnnotate(),
   },
   {
     id: 'toggle-stats',

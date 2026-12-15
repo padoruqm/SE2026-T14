@@ -5,6 +5,7 @@ export const EDITOR_TABS = [
   { id: 'camera', label: 'Camera', row: 1 },
   { id: 'display', label: 'Display', row: 1 },
   { id: 'measure', label: 'Measure', row: 1 },
+  { id: 'annotate', label: 'Annotate', row: 1 },
   { id: 'cut', label: 'Cut', row: 2 },
   { id: 'filter', label: 'Filter', row: 2 },
   { id: 'polygon', label: 'Polygon', row: 2 },
@@ -27,9 +28,7 @@ const hold = computed(() => tabHold())
 const blocked = (id: EditorTab) => !!hold.value && hold.value.tab !== id
 
 const buttons = useTemplateRef<HTMLButtonElement[]>('buttons')
-const rows = [1, 2]
-  .map((row) => EDITOR_TABS.filter((item) => item.row === row))
-  .filter((items) => items.length > 0)
+const rows = [1, 2].map((row) => EDITOR_TABS.filter((item) => item.row === row))
 
 function onKeydown(event: KeyboardEvent): void {
   const count = EDITOR_TABS.length

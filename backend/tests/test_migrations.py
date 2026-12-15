@@ -21,7 +21,7 @@ class MigrationsTest(unittest.TestCase):
         (self.migrations / name).write_text(sql, encoding="utf-8")
 
     def test_the_foundation_migration_creates_the_spec_tables(self) -> None:
-        self.assertEqual([1, 2, 3, 8, 9], migrate(self.db_path))
+        self.assertEqual([1, 2, 3, 5, 6, 8, 9], migrate(self.db_path))
 
         db = connect(self.db_path)
         self.addCleanup(db.close)
@@ -102,6 +102,38 @@ class MigrationsTest(unittest.TestCase):
             columns["sites"],
         )
 
+    def test_the_annotations_migrations_create_their_table(self) -> None:
+        migrate(self.db_path)
+        db = connect(self.db_path)
+        self.addCleanup(db.close)
+
+        columns = [r["name"] for r in db.execute("PRAGMA table_info(annotations)")]
+
+        self.assertEqual(
+            [
+                "id",
+                "project_id",
+                "site_id",
+                "x",
+                "y",
+                "z",
+                "crs",
+                "lon",
+                "lat",
+                "title",
+                "note",
+                "attributes",
+                "created_by",
+                "created_at",
+                "updated_at",
+                "kind",
+                "geometry",
+                "geometry_wgs84",
+                "measurements",
+            ],
+            columns,
+        )
+
     def test_the_schema_enforces_roles_statuses_and_foreign_keys(self) -> None:
         migrate(self.db_path)
         db = connect(self.db_path)
@@ -136,6 +168,8 @@ class MigrationsTest(unittest.TestCase):
                 (1, "foundation"),
                 (2, "tiles"),
                 (3, "sites"),
+                (5, "annotations"),
+                (6, "annotation_geometry"),
                 (8, "project_appearance"),
                 (9, "notes_presence"),
             ],

@@ -183,6 +183,7 @@ export async function fakeBackend(
       if (known) {
         const base = `/api/projects/${known.id}`
         if (pathname === base) return reply(known)
+        if (pathname === `${base}/annotations`) return reply([])
         if (pathname === `${base}/footprints`) {
           return reply(
             known.id === PROJECT_ID ? footprints() : { type: 'FeatureCollection', features: [] },

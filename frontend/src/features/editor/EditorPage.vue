@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 
+import { useAnnotations } from '@/features/annotations/useAnnotations'
+import SceneAnnotationPanel from '@/features/annotations/SceneAnnotationPanel.vue'
+import SceneAnnotations from '@/features/annotations/SceneAnnotations.vue'
+import { placeAnnotations, type SceneSite } from '@/features/annotations/scene'
+import { useSceneAnnotate } from '@/features/annotations/useSceneAnnotate'
 import { useAuth } from '@/features/auth/useAuth'
 import { MeasureScene, MeasureToolPanel, useMeasureTool } from '@/features/measure'
 import { getProject, type Project } from '@/features/projects/api'
@@ -92,6 +97,9 @@ const mapHref = computed(() => ({
   path: '/',
   query: { project: props.id, focus: `site:${props.siteId}` },
 }))
+
+// `?focus=annotation:<id>` flies to an annotation.
+const route = useRoute()
 
 const { state: sitesState, sites, error: sitesError, reload, replace } = useSites(() => props.id)
 const site = computed(() => sites.value.find((item) => item.id === props.siteId) ?? null)
@@ -304,6 +312,41 @@ const panelTab = ref<EditorTab>('info')
 const statsOpen = ref(false)
 const cheatOpen = ref(false)
 
+// Annotations of the project; the pins show those inside this site (x, y, z in its CRS).
+const annotationStore = useAnnotations(() => props.id)
+const annotate = useSceneAnnotate(annotationStore)
+let focusDone = ''
+watch(
+  () => [route?.query.focus, annotationStore.loaded.value, props.siteId] as const,
+  ([focus]) => {
+    const value = typeof focus === 'string' ? focus : ''
+    if (!value || focusDone === value + props.siteId) return
+    const [kind, id] = value.split(':')
+    if (kind === 'annotation' && id) {
+      if (!annotationStore.loaded.value) return
+      focusDone = value + props.siteId
+      panelTab.value = 'annotate'
+      annotationStore.select(id, { focus: true })
+    }
+  },
+  { immediate: true },
+)
+const sceneSite = computed<SceneSite | null>(() => {
+  const current = site.value
+  return current
+    ? { id: current.id, crs: current.crs, polygonCrs: current.polygonCrs, bounds: current.bounds }
+    : null
+})
+const scene = computed(() =>
+  sceneSite.value
+    ? placeAnnotations(annotationStore.items.value, sceneSite.value)
+    : { placed: [], outside: 0 },
+)
+const siteNames = computed(() =>
+  Object.fromEntries(sites.value.map((item) => [item.id, item.name])),
+)
+const canAnnotate = computed(() => !readonly.value && !!handle.value)
+
 // One tool owns the clicks of the 3D view (the viewer's picking service): measure, annotate
 // or polygon, named after its tab. Claiming displaces the previous owner, which cleans up.
 const pickOwner = ref<string | null>(null)
@@ -318,12 +361,32 @@ const toolsInUse = computed<EditorTab[]>(() =>
 )
 
 useTabHold('measure', () => measureTool.active.value, 'Stop measuring')
+useTabHold(
+  'annotate',
+  () => annotate.adding.value || !!annotate.pending.value,
+  () => 'Place or cancel the annotation',
+)
+
+// On a narrow screen the sheet closes so the whole cloud can be picked.
+watch(annotate.adding, (adding) => {
+  if (!adding) return
+  panelTab.value = 'annotate'
+  if (narrow.value) panelOpen.value = false
+})
 
 // A picking tool lives on its tab: leaving the tab ends it and clears its drawing.
 watch(panelTab, (tab) => {
   const picking = handle.value?.picking
   if (picking?.owner && picking.owner !== tab) picking.releaseAll()
+  if (tab !== 'annotate' && annotate.adding.value) annotate.cancel()
 })
+watch(
+  () => props.siteId,
+  () => {
+    annotate.cancel()
+    annotationStore.select(null)
+  },
+)
 
 function onRecipeChanged(): void {
   // The site is replaced from the PATCH answer (see recipeStore.lastSaved).
@@ -335,12 +398,18 @@ const shownClassVisibility = computed(() =>
   panelTab.value === 'filter' && filterPreview.value ? filterPreview.value : view.value.classes,
 )
 
-// View toggles kept per browser: the site's bounding box.
+// View toggles kept per browser: the site's bounding box, the annotation names.
 const showBox = ref(localStorage.getItem('pce.3d.siteBox') === '1')
+const annotationLabels = ref(localStorage.getItem('pce.3d.annotationLabels') !== '0')
+const annotationsShown = ref(localStorage.getItem('pce.3d.annotations') !== '0')
+watch(annotationsShown, (on) => localStorage.setItem('pce.3d.annotations', on ? '1' : '0'))
 watch(showBox, (on) => localStorage.setItem('pce.3d.siteBox', on ? '1' : '0'))
+watch(annotationLabels, (on) => localStorage.setItem('pce.3d.annotationLabels', on ? '1' : '0'))
 
 const actions: EditorActions = {
   toggleSiteBox: () => (showBox.value = !showBox.value),
+  toggleAnnotationLabels: () => (annotationLabels.value = !annotationLabels.value),
+  toggleAnnotations: () => (annotationsShown.value = !annotationsShown.value),
   cycleColorMode() {
     if (!handle.value) return
     const usable = COLOR_MODE_OPTIONS.map((option) => option.value).filter(
@@ -383,6 +452,12 @@ const actions: EditorActions = {
   stepPointBudget(direction) {
     changeSettings({ pointBudget: stepPointBudget(view.value.settings.pointBudget, direction) })
   },
+  toggleAnnotate() {
+    if (!canAnnotate.value) return
+    if (annotate.adding.value) annotate.cancel()
+    else annotate.start()
+  },
+  canAnnotate: () => canAnnotate.value,
   cycleBackground: () => sceneBackground.cycle(),
   cycleColorRamp() {
     changeSettings({ colorRamp: nextColorRamp(view.value.settings.colorRamp) })
@@ -409,6 +484,10 @@ function describeHotkey(hotkey: Hotkey): string | null {
       return `Colour: ${COLOR_MODE_OPTIONS.find((o) => o.value === colorMode.value)?.label ?? colorMode.value}`
     case 'site-box':
       return `Site box ${onOff(showBox.value)}`
+    case 'annotation-labels':
+      return `Annotation names ${onOff(annotationLabels.value)}`
+    case 'annotations':
+      return `Annotations ${onOff(annotationsShown.value)}`
     case 'tab-previous':
     case 'tab-next':
       return `Panel: ${EDITOR_TABS.find((tab) => tab.id === panelTab.value)?.label ?? panelTab.value}`
@@ -427,6 +506,8 @@ function describeHotkey(hotkey: Hotkey): string | null {
       return `Elevation colours: ${colorRamp(view.value.settings.colorRamp).label}`
     case 'cycle-background':
       return `Background: ${backgroundOption(sceneBackground.background.value).label}`
+    case 'annotate':
+      return annotate.adding.value ? 'Annotate: click a point' : 'Annotate off'
     case 'toggle-stats':
       return `FPS and memory ${onOff(statsOpen.value)}`
     default:
@@ -493,7 +574,10 @@ const unavailableMessage = computed(() => {
         <div
           ref="stageElement"
           class="editor-stage"
-          :class="stageTheme.class"
+          :class="[
+            stageTheme.class,
+            { 'hide-ann-labels': !annotationLabels, 'hide-annotations': !annotationsShown },
+          ]"
           :style="stageTheme.style"
           @contextmenu.prevent
         >
@@ -605,6 +689,16 @@ const unavailableMessage = computed(() => {
             <div v-if="statsOpen" class="stage-overlay">
               <PerfOverlay :handle="handle" @close="statsOpen = false" />
             </div>
+            <SceneAnnotations
+              v-if="sceneSite"
+              :store="annotationStore"
+              :annotate="annotate"
+              :handle="handle"
+              :site="sceneSite"
+              :placements="scene.placed"
+              :readonly="readonly"
+              :site-names="siteNames"
+            />
             <HotkeyCheatSheet v-if="cheatOpen" @close="cheatOpen = false" />
           </template>
           <button
@@ -712,6 +806,23 @@ const unavailableMessage = computed(() => {
               </button>
               <button
                 type="button"
+                :aria-pressed="annotationsShown"
+                title="Annotations (H)"
+                @click="actions.toggleAnnotations()"
+              >
+                <AppIcon name="pin" /> Pins
+              </button>
+              <button
+                type="button"
+                :aria-pressed="annotationLabels"
+                :disabled="!annotationsShown"
+                title="Annotation names (L)"
+                @click="actions.toggleAnnotationLabels()"
+              >
+                <AppIcon name="tag" /> Names
+              </button>
+              <button
+                type="button"
                 :aria-pressed="statsOpen"
                 aria-label="FPS and memory"
                 title="FPS and memory (P)"
@@ -815,7 +926,21 @@ const unavailableMessage = computed(() => {
                 :tool="measureTool"
                 :crs="crs"
                 :readonly="readonly"
+                :site="sceneSite"
+                :save="annotationStore.create"
                 :ready="!!handle"
+              />
+            </template>
+            <template #annotate>
+              <SceneAnnotationPanel
+                :store="annotationStore"
+                :annotate="annotate"
+                :project-id="id"
+                :placements="scene.placed"
+                :outside="scene.outside"
+                :readonly="readonly"
+                :editor="auth.isEditor.value"
+                :can-pick="canAnnotate"
               />
             </template>
             <template #cut>
@@ -864,6 +989,16 @@ const unavailableMessage = computed(() => {
 </template>
 
 <style scoped>
+.editor-stage.hide-ann-labels :deep(.scene-marker .label),
+.editor-stage.hide-ann-labels :deep(.shape-label) {
+  display: none;
+}
+/* Hidden annotations; one being placed (pending) still shows. */
+.editor-stage.hide-annotations :deep(.scene-marker:not(.pending)),
+.editor-stage.hide-annotations :deep(.scene-shapes) {
+  display: none;
+}
+
 .editing,
 .editing:hover {
   border-color: var(--color-warning);

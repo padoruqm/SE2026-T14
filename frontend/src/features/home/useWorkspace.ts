@@ -1,6 +1,8 @@
 import { reactive, ref, shallowRef } from 'vue'
 
+import { annotationApi, type Annotation } from '@/features/annotations/api'
 import { createHttpMapApi } from '@/features/map/api'
+import { parseMapAnnotations, type MapAnnotation } from '@/features/map/overlays/shapes'
 import type { FootprintFeature } from '@/features/map/types'
 import { listProjects, type Project } from '@/features/projects/api'
 import { describeApiError } from '@/shared/apiErrors'
@@ -21,6 +23,9 @@ export interface WorkspaceProject {
   project: Project
   color: string
   features: FootprintFeature[]
+  annotations: MapAnnotation[]
+  /** The same annotations as the API gives them, for the shared pin markers. */
+  rawAnnotations: Annotation[]
 }
 
 const HIDDEN_KEY = 'pce.map.hiddenProjects'
@@ -34,8 +39,8 @@ function readHidden(): Set<string> {
 }
 
 /**
- * Everything the map home shows: every project with its footprints. Which projects are
- * visible is remembered per browser.
+ * Everything the map home shows: every project with its footprints and annotations. Which
+ * projects are visible is remembered per browser.
  */
 export function useWorkspace() {
   const mapApi = createHttpMapApi()
@@ -55,14 +60,18 @@ export function useWorkspace() {
       )
       projects.value = await Promise.all(
         list.map(async (project) => {
-          const collection = await mapApi
-            .getFootprints(project.id)
-            .catch(() => ({ features: [] as FootprintFeature[] }))
+          const [collection, rawAnnotations] = await Promise.all([
+            mapApi.getFootprints(project.id).catch(() => ({ features: [] as FootprintFeature[] })),
+            annotationApi.list(project.id).catch(() => [] as Annotation[]),
+          ])
+          const annotations = parseMapAnnotations(rawAnnotations)
           const index = order.findIndex((p) => p.id === project.id)
           return {
             project,
             color: project.color ?? PROJECT_COLORS[index % PROJECT_COLORS.length]!,
             features: collection.features,
+            annotations,
+            rawAnnotations,
           }
         }),
       )
