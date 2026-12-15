@@ -13,6 +13,7 @@
     "typecheck": "vue-tsc --build",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "bench": "playwright test -c playwright.bench.config.ts",
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint .",
     "lint:eslint": "eslint . --cache",
