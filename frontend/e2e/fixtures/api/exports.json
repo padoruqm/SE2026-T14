@@ -7,9 +7,7 @@
     "siteName": "Flat rock",
     "format": "laz",
     "filename": "Flat_rock_exp_flat_laz.laz",
-    "status": "ready",
-    "datasetId": "pc_exp_flat_laz",
-    "viewerUrl": "/api/exports/exp_flat_laz/viewer/metadata.json",
+    "sizeBytes": 2457600,
     "pointCount": 6028945,
     "bounds": {
       "minX": 1726853.9355,
@@ -19,11 +17,22 @@
       "maxY": 5923090.4445,
       "maxZ": 86.796
     },
-    "fileSize": 2457600,
-    "error": null,
+    "crs": "EPSG:2193",
+    "classesKept": null,
+    "recipe": { "version": 1, "ops": [] },
+    "note": null,
+    "hidden": false,
     "createdBy": "erin",
     "createdAt": "2026-12-02T15:18:56.108Z",
-    "updatedAt": "2026-12-02T15:18:56.108Z"
+    "downloadUrl": "/api/exports/exp_flat_laz/download",
+    "polygon": null,
+    "polygonCrs": null,
+    "layerId": null,
+    "layerLabel": null,
+    "extentSource": null,
+    "siteDeleted": false,
+    "projectDeleted": false,
+    "viewerUrl": null
   },
   {
     "id": "exp_flat_las",
@@ -33,9 +42,7 @@
     "siteName": "Flat rock",
     "format": "las",
     "filename": "Flat_rock_exp_flat_las.las",
-    "status": "ready",
-    "datasetId": "pc_exp_flat_las",
-    "viewerUrl": "/api/exports/exp_flat_las/viewer/metadata.json",
+    "sizeBytes": 38502400,
     "pointCount": 6028945,
     "bounds": {
       "minX": 1726853.9355,
@@ -45,10 +52,21 @@
       "maxY": 5923090.4445,
       "maxZ": 86.796
     },
-    "fileSize": 38502400,
-    "error": null,
+    "crs": "EPSG:2193",
+    "classesKept": null,
+    "recipe": { "version": 1, "ops": [] },
+    "note": null,
+    "hidden": false,
     "createdBy": "erin",
     "createdAt": "2026-12-02T15:15:56.108Z",
-    "updatedAt": "2026-12-02T15:15:56.108Z"
+    "downloadUrl": "/api/exports/exp_flat_las/download",
+    "polygon": null,
+    "polygonCrs": null,
+    "layerId": null,
+    "layerLabel": null,
+    "extentSource": null,
+    "siteDeleted": false,
+    "projectDeleted": false,
+    "viewerUrl": null
   }
 ]
