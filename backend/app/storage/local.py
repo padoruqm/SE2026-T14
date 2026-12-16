@@ -166,23 +166,53 @@ class LocalDatasetStorage:
         with the same size limit and atomic write as an upload."""
         if not _DATASET_ID.fullmatch(project_id) or not _DATASET_ID.fullmatch(tile_id):
             raise InvalidStorageKeyError("Invalid project or tile id")
-        if not _SUFFIX.fullmatch(suffix) or suffix.lower() in _RESERVED_SUFFIXES:
+        if suffix.lower() not in {".las", ".laz"}:
             raise InvalidStorageKeyError("Invalid file suffix")
 
-        directory = self._tile_dir(project_id)
-        directory.mkdir(parents=True, exist_ok=True)
+        projects_root = self._root / "projects"
+        if projects_root.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+        projects_root.mkdir(parents=True, exist_ok=True)
+        if projects_root.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+        project_directory = projects_root / project_id
+        if project_directory.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+        project_directory.mkdir(exist_ok=True)
+        if project_directory.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+        directory = project_directory / "tiles"
+        if directory.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
+        directory.mkdir(exist_ok=True)
+        if directory.is_symlink():
+            raise InvalidStorageKeyError("Refusing to write through a symbolic link")
         destination = directory / f"{tile_id}{suffix}"
         self.ensure_free()
         size = await self._write(destination, suffix, chunks)
-        # The upload to the object store blocks: off the event loop.
-        await asyncio.to_thread(self._push, destination)
-        await asyncio.to_thread(self.prune_cache)
+        if self._objects is not None:
+            try:
+                # The upload to the object store blocks: off the event loop.
+                await asyncio.to_thread(self._push, destination)
+                await asyncio.to_thread(self.prune_cache)
+            except BaseException:
+                destination.unlink(missing_ok=True)
+                raise
         return destination, size
 
     def discard_tile(self, project_id: str, tile_id: str) -> None:
         """Delete the stored file of a tile; unknown ids are ignored."""
         if _DATASET_ID.fullmatch(project_id) and _DATASET_ID.fullmatch(tile_id):
-            paths = [self._tile_dir(project_id) / f"{tile_id}{s}" for s in (".las", ".laz")]
+            projects_root = self._root / "projects"
+            project_directory = projects_root / project_id
+            directory = project_directory / "tiles"
+            if (
+                projects_root.is_symlink()
+                or project_directory.is_symlink()
+                or directory.is_symlink()
+            ):
+                return
+            paths = [directory / f"{tile_id}{s}" for s in (".las", ".laz")]
             for path in paths:
                 path.unlink(missing_ok=True)
             self._forget(*paths)
@@ -193,14 +223,16 @@ class LocalDatasetStorage:
             shutil.rmtree(self._root / "projects" / project_id, ignore_errors=True)
             self._forget_prefix(f"projects/{project_id}/")
 
-    def _tile_dir(self, project_id: str) -> Path:
-        return self._root / "projects" / project_id / "tiles"
-
     def tile_path(self, project_id: str, tile_id: str) -> Path | None:
         """The stored file of a tile, or None."""
         if not _DATASET_ID.fullmatch(project_id) or not _DATASET_ID.fullmatch(tile_id):
             return None
-        candidates = [self._tile_dir(project_id) / f"{tile_id}{s}" for s in (".laz", ".las")]
+        projects_root = self._root / "projects"
+        project_directory = projects_root / project_id
+        directory = project_directory / "tiles"
+        if projects_root.is_symlink() or project_directory.is_symlink() or directory.is_symlink():
+            return None
+        candidates = [directory / f"{tile_id}{s}" for s in (".laz", ".las")]
         for candidate in candidates:
             if candidate.is_file() and not candidate.is_symlink():
                 return self._touch(candidate)

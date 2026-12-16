@@ -35,7 +35,7 @@ describe('ExportViewerPage', () => {
     await flushPromises()
 
     expect(getExportMock).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('Beach')
+    expect(wrapper.text()).toContain('Harbour')
     wrapper.unmount()
   })
 })

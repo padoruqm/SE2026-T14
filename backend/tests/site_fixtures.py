@@ -192,12 +192,6 @@ class FakeSiteProcessor:
         shutil.copyfile(input_path, output)
         return parse_las_metadata(output.read_bytes())
 
-    def translate(self, source: Path, output: Path) -> LasMetadata:
-        from app.processing.pdal_crop import _read_metadata
-
-        metadata = _read_metadata(source)
-        return self._write(output, metadata.bounds, metadata.point_count)
-
     @staticmethod
     def _write(output: Path, bounds: LasBounds, count: int) -> LasMetadata:
         output.parent.mkdir(parents=True, exist_ok=True)

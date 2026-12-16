@@ -174,6 +174,17 @@ class ExportsApiTest(SiteApiCase):
         self.alice.patch(f"/api/exports/{hidden['id']}", json={"hidden": False})
         self.assertEqual(200, self.vera.get(f"/api/exports/{hidden['id']}").status_code)
 
+    def test_project_stats_count_only_exports_that_are_not_hidden(self) -> None:
+        export = self._new_export()
+        project_url = f"/api/projects/{self.project_id}"
+
+        self.assertEqual(1, self.alice.get(project_url).json()["stats"]["exportCount"])
+        self.alice.patch(f"/api/exports/{export['id']}", json={"hidden": True})
+        project = self.alice.get(project_url).json()
+
+        self.assertEqual(0, project["stats"]["exportCount"])
+        self.assertIsNone(project["stats"]["latestExportAt"])
+
     def test_viewers_and_editors_without_the_lock_cannot_change_exports(self) -> None:
         export = self._new_export()
         url = f"/api/exports/{export['id']}"

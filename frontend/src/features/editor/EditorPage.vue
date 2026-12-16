@@ -66,7 +66,7 @@ import ShowClassesPanel from './ShowClassesPanel.vue'
 import StatusChip from './StatusChip.vue'
 import SiteBoxOverlay from './SiteBoxOverlay.vue'
 import NoteBox from '@/features/people/NoteBox.vue'
-import { ago, doing, usePeople } from '@/features/people/usePresence'
+import { ago, doing, editingIn, usePeople } from '@/features/people/usePresence'
 import { getSiteEstimate, setSiteNote } from './api'
 import { tabHold, useTabHold } from './tabLock'
 import { bindPointSizeWheel, useHotkeys, type EditorActions, type Hotkey } from './hotkeys'
@@ -449,9 +449,13 @@ const shownClassVisibility = computed(() =>
 // Who else is in this project, and whether someone else holds its lock.
 const { inProject } = usePeople()
 const othersHere = computed(() => inProject(props.id))
-const otherEditor = computed(
-  () => othersHere.value.find((person) => person.editing?.projectId === props.id) ?? null,
-)
+const otherEditor = computed(() => {
+  for (const person of othersHere.value) {
+    const lock = editingIn(person, props.id)
+    if (lock) return { username: person.username, since: lock.since }
+  }
+  return null
+})
 async function saveSiteNote(note: string): Promise<void> {
   await setSiteNote(props.siteId, note)
   await reload()
@@ -816,12 +820,12 @@ const unavailableMessage = computed(() => {
                 v-for="person in othersHere"
                 :key="person.username"
                 class="here-person"
-                :class="{ editing: person.editing?.projectId === id }"
+                :class="{ editing: !!editingIn(person, props.id) }"
                 :title="doing(person)"
               >
                 {{ person.username }}
                 <small>{{
-                  person.editing?.projectId === id
+                  editingIn(person, props.id)
                     ? 'editing'
                     : person.place?.siteId === siteId
                       ? 'this site'
@@ -831,7 +835,7 @@ const unavailableMessage = computed(() => {
             </div>
             <p v-if="otherEditor && !editing" class="other-editing" role="status">
               <strong>{{ otherEditor.username }}</strong> is editing this project ({{
-                ago(otherEditor.editing!.since)
+                ago(otherEditor.since)
               }}). Their changes show after they rebuild; wait for Done editing before changing
               anything.
             </p>
