@@ -7,7 +7,7 @@ export function exportRecord(overrides: Partial<ExportRecord> = {}): ExportRecor
     projectId: 'prj_1',
     projectName: 'Kiama',
     siteId: 'site_1',
-    siteName: 'Beach',
+    siteName: 'Harbour',
     filename: 'Kiama_Harbour_20261202-090000.laz',
     format: 'laz',
     sizeBytes: 1_258_291,

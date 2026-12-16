@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from collections.abc import AsyncIterator
 from pathlib import Path
+from unittest.mock import Mock
 
 from app.storage.local import (
     InvalidStorageKeyError,
@@ -155,6 +156,75 @@ class LocalDatasetStorageTest(unittest.IsolatedAsyncioTestCase):
             await self.storage.save("pc_1", ".las", _chunks(b"overwritten"))
 
         self.assertEqual(b"keep me", target.read_bytes())
+
+    async def test_removes_a_tile_when_pushing_it_to_object_storage_fails(self) -> None:
+        objects = Mock()
+        objects.put_file.side_effect = OSError("object store unavailable")
+        storage = LocalDatasetStorage(self.root, MAX_UPLOAD_BYTES, objects=objects)
+
+        with self.assertRaisesRegex(OSError, "object store unavailable"):
+            await storage.save_tile("prj_1", "tile_1", ".laz", _chunks(b"LASF"))
+
+        self.assertEqual([], self._files_under_root())
+
+    async def test_rejects_a_symlinked_project_directory_for_tile_writes(self) -> None:
+        outside = self.root.parent / f"{self.root.name}-outside"
+        outside.mkdir()
+        self.addCleanup(outside.rmdir)
+        projects = self.root / "projects"
+        projects.mkdir()
+        (projects / "prj_1").symlink_to(outside, target_is_directory=True)
+
+        with self.assertRaises(InvalidStorageKeyError):
+            await self.storage.save_tile("prj_1", "tile_1", ".laz", _chunks(b"LASF"))
+
+        self.assertEqual([], list(outside.iterdir()))
+
+    async def test_rejects_a_symlinked_projects_directory_for_tile_writes(self) -> None:
+        outside = self.root.parent / f"{self.root.name}-outside"
+        outside.mkdir()
+        self.addCleanup(outside.rmdir)
+        (self.root / "projects").symlink_to(outside, target_is_directory=True)
+
+        with self.assertRaises(InvalidStorageKeyError):
+            await self.storage.save_tile("prj_1", "tile_1", ".laz", _chunks(b"LASF"))
+
+        self.assertEqual([], list(outside.iterdir()))
+
+    async def test_tile_lookup_and_discard_do_not_follow_project_or_tiles_symlinks(self) -> None:
+        outside = self.root.parent / f"{self.root.name}-outside"
+        tiles = outside / "tiles"
+        tiles.mkdir(parents=True)
+        external_tile = tiles / "tile_1.laz"
+        external_tile.write_bytes(b"keep me")
+        projects = self.root / "projects"
+        projects.mkdir()
+        (projects / "prj_1").symlink_to(outside, target_is_directory=True)
+
+        self.assertIsNone(self.storage.tile_path("prj_1", "tile_1"))
+        self.storage.discard_tile("prj_1", "tile_1")
+
+        self.assertEqual(b"keep me", external_tile.read_bytes())
+        self.assertTrue(external_tile.is_file())
+        external_tile.unlink()
+        tiles.rmdir()
+        outside.rmdir()
+
+    def test_tile_lookup_and_discard_do_not_follow_a_symlinked_tiles_directory(self) -> None:
+        outside = self.root.parent / f"{self.root.name}-outside"
+        outside.mkdir()
+        self.addCleanup(outside.rmdir)
+        external_tile = outside / "tile_1.laz"
+        external_tile.write_bytes(b"keep me")
+        self.addCleanup(lambda: external_tile.unlink(missing_ok=True))
+        project = self.root / "projects" / "prj_1"
+        project.mkdir(parents=True)
+        (project / "tiles").symlink_to(outside, target_is_directory=True)
+
+        self.assertIsNone(self.storage.tile_path("prj_1", "tile_1"))
+        self.storage.discard_tile("prj_1", "tile_1")
+
+        self.assertEqual(b"keep me", external_tile.read_bytes())
 
 
 class DatasetRecordTest(unittest.IsolatedAsyncioTestCase):

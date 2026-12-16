@@ -34,7 +34,7 @@ import polygonClipping from 'polygon-clipping'
 import { SITE_COLORS, ringContains, ringToLatLngs, tileCode } from './mapStyle'
 import OverviewLayer from './OverviewLayer.vue'
 import NoteBox from '@/features/people/NoteBox.vue'
-import { ago, doing, usePeople } from '@/features/people/usePresence'
+import { ago, doing, editingIn, usePeople } from '@/features/people/usePresence'
 import { updateProject } from '@/features/projects/api'
 
 import ProjectManage from './ProjectManage.vue'
@@ -906,9 +906,13 @@ function selectLayer(layerId: string): void {
 // Who else is in this project now, and whether someone else holds its lock.
 const { inProject } = usePeople()
 const othersHere = computed(() => inProject(projectId.value))
-const otherEditor = computed(
-  () => othersHere.value.find((person) => person.editing?.projectId === projectId.value) ?? null,
-)
+const otherEditor = computed(() => {
+  for (const person of othersHere.value) {
+    const lock = editingIn(person, projectId.value)
+    if (lock) return { username: person.username, since: lock.since }
+  }
+  return null
+})
 async function saveProjectNote(note: string): Promise<void> {
   await updateProject(projectId.value, { note })
   await workspace.reload()
@@ -1260,12 +1264,12 @@ onBeforeUnmount(() => {
               v-for="person in othersHere"
               :key="person.username"
               class="here-person"
-              :class="{ editing: person.editing?.projectId === projectId }"
+              :class="{ editing: !!editingIn(person, projectId) }"
               :title="doing(person)"
             >
               {{ person.username }}
               <small>{{
-                person.editing?.projectId === projectId
+                editingIn(person, projectId)
                   ? 'editing'
                   : person.place?.view === '3d'
                     ? `3D · ${person.place.siteName ?? ''}`
@@ -1275,7 +1279,7 @@ onBeforeUnmount(() => {
           </div>
           <p v-if="otherEditor && !editing" class="other-editing" role="status">
             <strong>{{ otherEditor.username }}</strong> is editing this project ({{
-              ago(otherEditor.editing!.since)
+              ago(otherEditor.since)
             }}). You can look; wait for them to press Done editing before changing it.
           </p>
           <NoteBox
