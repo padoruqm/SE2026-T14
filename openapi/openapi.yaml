@@ -260,9 +260,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/Limits"
               example:
-                maxUploadBytes: 104857600
+                maxUploadBytes: 536870912
+                siteWarnPoints: 50000000
+                siteMaxPoints: 150000000
                 jobTimeoutSeconds: 600
                 jobWorkers: 1
+                minFreeBytes: 5368709120
+                diskFreeBytes: 380000000000
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "500":
@@ -1917,17 +1921,29 @@ components:
 
     Limits:
       type: object
-      required: [maxUploadBytes, jobTimeoutSeconds, jobWorkers]
+      required: [maxUploadBytes, siteWarnPoints, siteMaxPoints, jobTimeoutSeconds, jobWorkers, minFreeBytes, diskFreeBytes]
       properties:
         maxUploadBytes:
           type: integer
           minimum: 0
+        siteWarnPoints:
+          type: integer
+          description: Above this estimate a build is slow (a warning)
+        siteMaxPoints:
+          type: integer
+          description: Above this estimate Build is refused (409)
         jobTimeoutSeconds:
           type: number
           description: Each processing step (PDAL, 3D conversion) stops after this
         jobWorkers:
           type: integer
           description: Builds, exports and 3D views running at once; the rest queue
+        minFreeBytes:
+          type: integer
+          description: Disk kept free; uploads and jobs are refused (409) below it
+        diskFreeBytes:
+          type: integer
+          description: Free disk on the server now
 
     PasswordChange:
       properties:
