@@ -7,7 +7,7 @@ from pathlib import Path
 
 from las_fixtures import build_las
 
-from app.processing.pdal_site import finest_scale, op_stages, site_pipeline
+from app.processing.pdal_site import PdalSiteProcessor, finest_scale, op_stages, site_pipeline
 from app.services.recipe import RecipeError, box_polygon, classes_kept, validate_recipe
 
 SQUARE = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
@@ -15,6 +15,9 @@ SQUARE_WKT = "POLYGON((0.0 0.0, 10.0 0.0, 10.0 10.0, 0.0 10.0, 0.0 0.0))"
 
 
 class SitePipelineTest(unittest.TestCase):
+    def test_pdal_site_processor_exposes_the_export_interface_used_by_site_jobs(self) -> None:
+        self.assertTrue(callable(getattr(PdalSiteProcessor, "export", None)))
+
     def test_each_tile_is_cropped_then_merged_then_written_with_scale_and_auto_offset(self) -> None:
         inputs = [Path("/t/a.las"), Path("/t/b.laz")]
         output = Path("/o/site.laz")

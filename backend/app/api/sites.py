@@ -101,6 +101,13 @@ class SiteUpdate(BaseModel):
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] | None = None
 
 
+class ExportCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format: Literal["laz", "las"]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+
+
 _READ_ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorResponse, "description": "No valid session"},
     404: {"model": ErrorResponse, "description": "Project or site not found"},
@@ -233,9 +240,7 @@ def delete_site(
 ) -> Response:
     site = _editable_site(db, clock, user, site_id)
     if site.status == "building" or request.app.state.sites.is_busy(site.id):
-        raise ConflictError("The site is building; wait until it finishes")
-    if site.dataset_id is not None and request.app.state.job_store.has_any_active(site.dataset_id):
-        raise ConflictError("A job is still running on this site's dataset")
+        raise ConflictError("The site is building or exporting; wait until it finishes")
     service.delete_site(db, site, clock())
     if site.dataset_id is not None:
         try:
@@ -262,3 +267,22 @@ async def build_site(
 ) -> JobResponse:
     site = _editable_site(db, clock, user, site_id)
     return JobResponse.from_job(request.app.state.sites.start_build(db, site))
+
+
+@router.post(
+    "/sites/{site_id}/exports",
+    response_model=JobResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=_JOB_ERRORS,
+)
+async def export_site(
+    site_id: str,
+    body: ExportCreate,
+    request: Request,
+    user: User = Depends(require_editor),
+    db: sqlite3.Connection = Depends(get_db),
+    clock: Clock = Depends(get_clock),
+) -> JobResponse:
+    site = _editable_site(db, clock, user, site_id)
+    job = request.app.state.sites.start_export(db, site, body.format, body.note or None, user.id)
+    return JobResponse.from_job(job)

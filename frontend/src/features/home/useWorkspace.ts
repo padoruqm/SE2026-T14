@@ -1,6 +1,7 @@
-import { reactive, ref, shallowRef } from 'vue'
+import { computed, reactive, ref, shallowRef } from 'vue'
 
 import { annotationApi, type Annotation } from '@/features/annotations/api'
+import { listExports, type ExportRecord } from '@/features/exports/api'
 import { createHttpMapApi } from '@/features/map/api'
 import { parseMapAnnotations, type MapAnnotation } from '@/features/map/overlays/shapes'
 import type { FootprintFeature } from '@/features/map/types'
@@ -39,12 +40,13 @@ function readHidden(): Set<string> {
 }
 
 /**
- * Everything the map home shows: every project with its footprints and annotations. Which
- * projects are visible is remembered per browser.
+ * Everything the map home shows: every project with its footprints and annotations, and the
+ * exports. Which projects are visible is remembered per browser.
  */
 export function useWorkspace() {
   const mapApi = createHttpMapApi()
   const projects = shallowRef<WorkspaceProject[]>([])
+  const exports = shallowRef<ExportRecord[]>([])
   const loading = ref(false)
   const loaded = ref(false)
   const error = ref<string | null>(null)
@@ -53,7 +55,7 @@ export function useWorkspace() {
   async function reload(): Promise<void> {
     loading.value = true
     try {
-      const list = await listProjects()
+      const [list, exportList] = await Promise.all([listProjects(), listExports({})])
       // Stable colours: by creation order, not by the list's sort.
       const order = [...list].sort((a, b) =>
         (a.createdAt ?? a.id).localeCompare(b.createdAt ?? b.id),
@@ -75,6 +77,7 @@ export function useWorkspace() {
           }
         }),
       )
+      exports.value = exportList
       error.value = null
       loaded.value = true
     } catch (caught) {
@@ -106,9 +109,12 @@ export function useWorkspace() {
   }
 
   const find = (id: string | null) => projects.value.find((p) => p.project.id === id) ?? null
+  const visibleExports = computed(() => exports.value.filter((e) => isVisible(e.projectId)))
 
   return {
     projects,
+    exports,
+    visibleExports,
     loading,
     loaded,
     error,

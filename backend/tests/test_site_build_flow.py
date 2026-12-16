@@ -135,6 +135,40 @@ class SiteBuildFlowTest(SiteApiCase):
         self.assertEqual(".laz", stored.suffix)
         self.assertEqual((0.001, 0.001, 0.001), read_scale(stored))
 
+    def test_las_and_laz_exports_keep_points_bounds_range_and_read_only_viewer(self) -> None:
+        site = self.new_site()
+        build = self.build(site["id"])
+        self.assertEqual("succeeded", build["state"], build)
+        expected_bounds = bounds_of(site_points())
+
+        for fmt in ("las", "laz"):
+            with self.subTest(format=fmt):
+                job = self.export(site["id"], fmt)
+                self.assertEqual("succeeded", job["state"], job)
+                export_id = job["resultId"]
+                download_url = f"/api/exports/{export_id}/download"
+                downloaded = self.vera.get(download_url)
+                self.assertEqual(200, downloaded.status_code)
+                self.assertEqual(
+                    206,
+                    self.vera.get(download_url, headers={"Range": "bytes=0-3"}).status_code,
+                )
+                metadata = parse_las_metadata(downloaded.content)
+                self.assertEqual(len(site_points()), metadata.point_count)
+                for name, value in expected_bounds.items():
+                    self.assertAlmostEqual(
+                        value, getattr(metadata.bounds, name), places=6, msg=name
+                    )
+
+                viewer_job = self.vera.post(f"/api/exports/{export_id}/viewer")
+                self.assertEqual(202, viewer_job.status_code, viewer_job.text)
+                self.assertEqual("succeeded", self.wait(viewer_job.json()["id"])["state"])
+                export = self.vera.get(f"/api/exports/{export_id}").json()
+                self.assertEqual(
+                    200,
+                    self.vera.get(export["viewerUrl"]).status_code,
+                )
+
     def test_the_class_filter_and_the_overlap_flag(self) -> None:
         site = self.new_site()
         inside = site_points()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AppIcon, { type IconName } from '@/shared/AppIcon.vue'
+import { ICONS, type IconName } from '@/shared/icons'
 
 export type MapIconName = IconName
 
@@ -8,5 +8,17 @@ defineProps<{ name: MapIconName; size?: number }>()
 </script>
 
 <template>
-  <AppIcon :name="name" :size="size" />
+  <component
+    :is="ICONS[name]"
+    class="icon"
+    :size="size ?? 16"
+    :stroke-width="2"
+    aria-hidden="true"
+  />
 </template>
+
+<style scoped>
+.icon {
+  flex: none;
+}
+</style>

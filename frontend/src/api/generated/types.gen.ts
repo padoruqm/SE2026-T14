@@ -208,6 +208,96 @@ export type LonLatRing = Array<Array<number>>;
 
 export type SiteStatus = 'empty' | 'building' | 'ready' | 'stale' | 'failed';
 
+export type ExportCreate = {
+    format: 'laz' | 'las';
+    note?: string | null;
+};
+
+export type ExportUpdate = {
+    hidden: boolean;
+};
+
+/**
+ * An immutable snapshot of a site's dataset. The project and site names
+ * are copies taken at export time, so the export survives deleting
+ * either (it is then an orphan: `siteDeleted`, `projectDeleted`).
+ *
+ */
+export type Export = {
+    /**
+     * Opaque ID such as exp_51c0d2
+     */
+    id: string;
+    projectId: string;
+    projectName: string;
+    siteId: string;
+    siteName: string;
+    /**
+     * `<project>_<site>_<YYYYMMDD-HHMMSS>.<ext>`, reduced to letters, digits, `.`, `_` and `-`
+     */
+    filename: string;
+    format: 'las' | 'laz';
+    sizeBytes: number;
+    pointCount: number;
+    bounds: Bounds;
+    crs: string | null;
+    /**
+     * The classes the recipe keeps (intersection of its class filters); null keeps all
+     */
+    classesKept: Array<number> | null;
+    recipe: Recipe;
+    note: string | null;
+    hidden: boolean;
+    /**
+     * Username of the editor who exported
+     */
+    createdBy: string;
+    createdAt: string;
+    /**
+     * `/api/exports/{id}/download`
+     */
+    downloadUrl: string;
+    /**
+     * The site's closed WGS84 ring at export time; null when it is not
+     * known (exported before it was recorded and the site was gone).
+     *
+     */
+    polygon: LonLatRing | null;
+    /**
+     * The same closed ring as [x, y] in the site CRS (`crs`)
+     */
+    polygonCrs: Array<Array<number>> | null;
+    /**
+     * The survey layer the site was built from (derived ids can change later)
+     */
+    layerId: string | null;
+    /**
+     * The label of that layer at export time
+     */
+    layerLabel: string | null;
+    /**
+     * `export`: recorded by the export job; `site`: copied from the site
+     * by migration 0007 (the site could have moved after the export);
+     * null: unknown.
+     *
+     */
+    extentSource: 'export' | 'site' | null;
+    /**
+     * The site it was made from no longer exists
+     */
+    siteDeleted: boolean;
+    /**
+     * Its project no longer exists
+     */
+    projectDeleted: boolean;
+    /**
+     * The read-only 3D view of the export's own file once prepared
+     * (POST /api/exports/{exportId}/viewer), else null
+     *
+     */
+    viewerUrl: string | null;
+};
+
 export type Site = {
     id: string;
     projectId: string;
@@ -638,7 +728,7 @@ export type CropRequest = {
 
 export type Job = {
     id: string;
-    type: 'convert' | 'crop' | 'filter' | 'site-build';
+    type: 'convert' | 'crop' | 'filter' | 'site-build' | 'export' | 'export-view';
     state: JobState;
     /**
      * Null when the processor cannot measure progress
@@ -647,7 +737,8 @@ export type Job = {
     /**
      * Set when the job succeeds. For a conversion it is the converted point
      * cloud; for a crop or filter it is the new point cloud with the result.
-     * For a site build, it is the site's dataset.
+     * For a site build, it is the site's dataset; for an export, it is the
+     * export record ID.
      *
      */
     resultId: string | null;
@@ -1308,6 +1399,11 @@ export type SiteId = string;
  * Opaque annotation ID
  */
 export type AnnotationId = string;
+
+/**
+ * Opaque export ID
+ */
+export type ExportId = string;
 
 export type LoginData = {
     body: LoginRequest;
@@ -2993,6 +3089,374 @@ export type UpdateAnnotationResponses = {
 };
 
 export type UpdateAnnotationResponse = UpdateAnnotationResponses[keyof UpdateAnnotationResponses];
+
+export type ListExportsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        projectId?: string;
+        siteId?: string;
+        includeHidden?: boolean;
+    };
+    url: '/api/exports';
+};
+
+export type ListExportsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ListExportsError = ListExportsErrors[keyof ListExportsErrors];
+
+export type ListExportsResponses = {
+    /**
+     * The exports
+     */
+    200: Array<Export>;
+};
+
+export type ListExportsResponse = ListExportsResponses[keyof ListExportsResponses];
+
+export type DownloadArchiveData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Ids
+         */
+        ids: string;
+    };
+    url: '/api/exports/archive';
+};
+
+export type DownloadArchiveErrors = {
+    /**
+     * No valid session
+     */
+    401: ErrorResponse;
+    /**
+     * Export not found
+     */
+    404: ErrorResponse;
+    /**
+     * The file is no longer available
+     */
+    410: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type DownloadArchiveError = DownloadArchiveErrors[keyof DownloadArchiveErrors];
+
+export type DownloadArchiveResponses = {
+    /**
+     * The exported LAS/LAZ file
+     */
+    200: Blob | File;
+    /**
+     * Part of the file (Range request)
+     */
+    206: unknown;
+};
+
+export type DownloadArchiveResponse = DownloadArchiveResponses[keyof DownloadArchiveResponses];
+
+export type DeleteExportData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque export ID
+         */
+        exportId: string;
+    };
+    query?: never;
+    url: '/api/exports/{exportId}';
+};
+
+export type DeleteExportErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type DeleteExportError = DeleteExportErrors[keyof DeleteExportErrors];
+
+export type DeleteExportResponses = {
+    /**
+     * Export deleted
+     */
+    204: void;
+};
+
+export type DeleteExportResponse = DeleteExportResponses[keyof DeleteExportResponses];
+
+export type GetExportData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque export ID
+         */
+        exportId: string;
+    };
+    query?: never;
+    url: '/api/exports/{exportId}';
+};
+
+export type GetExportErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type GetExportError = GetExportErrors[keyof GetExportErrors];
+
+export type GetExportResponses = {
+    /**
+     * Export
+     */
+    200: Export;
+};
+
+export type GetExportResponse = GetExportResponses[keyof GetExportResponses];
+
+export type UpdateExportData = {
+    body: ExportUpdate;
+    path: {
+        /**
+         * Opaque export ID
+         */
+        exportId: string;
+    };
+    query?: never;
+    url: '/api/exports/{exportId}';
+};
+
+export type UpdateExportErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type UpdateExportError = UpdateExportErrors[keyof UpdateExportErrors];
+
+export type UpdateExportResponses = {
+    /**
+     * The updated export
+     */
+    200: Export;
+};
+
+export type UpdateExportResponse = UpdateExportResponses[keyof UpdateExportResponses];
+
+export type DownloadExportData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque export ID
+         */
+        exportId: string;
+    };
+    query?: never;
+    url: '/api/exports/{exportId}/download';
+};
+
+export type DownloadExportErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * The resource existed but its data is no longer available, for example a
+     * result that was removed. A resource that never existed is `NotFound`.
+     *
+     */
+    410: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type DownloadExportError = DownloadExportErrors[keyof DownloadExportErrors];
+
+export type DownloadExportResponses = {
+    /**
+     * The exported file
+     */
+    200: Blob | File;
+    /**
+     * The requested byte range
+     */
+    206: Blob | File;
+};
+
+export type DownloadExportResponse = DownloadExportResponses[keyof DownloadExportResponses];
+
+export type PrepareExportViewData = {
+    body?: never;
+    path: {
+        /**
+         * Opaque export ID
+         */
+        exportId: string;
+    };
+    query?: never;
+    url: '/api/exports/{exportId}/viewer';
+};
+
+export type PrepareExportViewErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * The resource existed but its data is no longer available, for example a
+     * result that was removed. A resource that never existed is `NotFound`.
+     *
+     */
+    410: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type PrepareExportViewError = PrepareExportViewErrors[keyof PrepareExportViewErrors];
+
+export type PrepareExportViewResponses = {
+    /**
+     * The job preparing (or that prepared) the view
+     */
+    202: Job;
+};
+
+export type PrepareExportViewResponse = PrepareExportViewResponses[keyof PrepareExportViewResponses];
+
+export type ExportSiteData = {
+    body: ExportCreate;
+    path: {
+        /**
+         * Opaque site ID
+         */
+        siteId: string;
+    };
+    query?: never;
+    url: '/api/sites/{siteId}/exports';
+};
+
+export type ExportSiteErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+    /**
+     * The resource does not exist
+     */
+    404: ErrorResponse;
+    /**
+     * Another editor holds the project lock, or nobody does and a write needs
+     * it. `details.heldBy` is the holder's username, or null when nobody holds
+     * it; `details.expiresAt` is set when someone does.
+     *
+     */
+    409: ErrorResponse;
+    /**
+     * The request or the point cloud data is invalid
+     */
+    422: ErrorResponse;
+    /**
+     * Unexpected server error; internal details are never exposed
+     */
+    500: ErrorResponse;
+};
+
+export type ExportSiteError = ExportSiteErrors[keyof ExportSiteErrors];
+
+export type ExportSiteResponses = {
+    /**
+     * Export job accepted
+     */
+    202: Job;
+};
+
+export type ExportSiteResponse = ExportSiteResponses[keyof ExportSiteResponses];
 
 export type InspectFilesData = {
     body: InspectRequest;

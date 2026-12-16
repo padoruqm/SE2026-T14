@@ -6,6 +6,7 @@ from app.api.annotations import router as annotations_router
 from app.api.auth import router as auth_router
 from app.api.datasets import router as datasets_router
 from app.api.deps import current_user
+from app.api.exports import router as exports_router
 from app.api.inspect import router as inspect_router
 from app.api.jobs import router as jobs_router
 from app.api.presence import router as presence_router
@@ -110,6 +111,7 @@ def create_app(
     app.include_router(tiles_router, dependencies=protected)
     app.include_router(sites_router, dependencies=protected)
     app.include_router(annotations_router, dependencies=protected)
+    app.include_router(exports_router, dependencies=protected)
     app.include_router(datasets_router, dependencies=protected)
     app.include_router(jobs_router, dependencies=protected)
     app.include_router(viewer_router, dependencies=protected)

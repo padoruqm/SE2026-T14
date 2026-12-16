@@ -19,9 +19,6 @@ import SiteNameDialog from '@/features/map/SiteNameDialog.vue'
 import { polygonAreaKm2 } from '@/features/map/siteGeometry'
 import type { LonLat, SiteProperties } from '@/features/map/types'
 import { useFootprints } from '@/features/map/useFootprints'
-import NoteBox from '@/features/people/NoteBox.vue'
-import { ago, doing, editingIn, usePeople } from '@/features/people/usePresence'
-import { updateProject } from '@/features/projects/api'
 import { editingProject } from '@/features/projects/editing'
 import LockBanner from '@/features/projects/LockBanner.vue'
 import { useProjectLock } from '@/features/projects/useProjectLock'
@@ -30,19 +27,26 @@ import PanelResizeHandle from '@/shared/PanelResizeHandle.vue'
 import { NARROW_VIEWPORT, useMediaQuery } from '@/shared/useMediaQuery'
 import { useResizablePanel } from '@/shared/useResizablePanel'
 
+import ExportsPanel from './ExportsPanel.vue'
 import InspectPanel from './InspectPanel.vue'
 import polygonClipping from 'polygon-clipping'
 
 import { SITE_COLORS, ringContains, ringToLatLngs, tileCode } from './mapStyle'
 import OverviewLayer from './OverviewLayer.vue'
+import NoteBox from '@/features/people/NoteBox.vue'
+import { ago, doing, editingIn, usePeople } from '@/features/people/usePresence'
+import { updateProject } from '@/features/projects/api'
+
 import ProjectManage from './ProjectManage.vue'
 import ProjectsPanel from './ProjectsPanel.vue'
 import { useWorkspace } from './useWorkspace'
 
 /**
  * The map of the app. The map on the left only shows; everything to read or do is in the panel
- * on the right. The URL says what to look at (`?project=<id>`, plus what to bring into view,
- * kept in memory: a site or a tile); the role and Edit (the lock) say which tools work.
+ * on the right. The URL says what to look at (`?project=<id>`, `?view=exports`,
+ * plus what to bring into view, kept in memory: site, tile, annotation or export); the role and
+ * Edit (the lock) say
+ * which tools work.
  */
 const route = useRoute()
 const router = useRouter()
@@ -52,9 +56,9 @@ const workspace = useWorkspace()
 
 const query = (key: string) => (typeof route.query[key] === 'string' ? route.query[key] : '')
 const projectId = computed(() => query('project'))
-// What to bring into view, in the URL (`&focus=site:<id>|tile:<id>`): each Show is a history
-// entry, so Back returns to the previous focus, and a shared link (even through the login page)
-// opens on it. Showing the same thing again re-applies it in place.
+// What to bring into view, in the URL (`&focus=site:<id>|tile:<id>|annotation:<id>|export:<id>`):
+// each Show is a history entry, so Back returns to the previous focus, and a shared link (even
+// through the login page) opens on it. Showing the same thing again re-applies it in place.
 const focus = computed(() => query('focus'))
 const focusAgain = ref(0)
 // Every arrival of a focus (a Show, Back, a link) applies it, even one seen before.
@@ -63,7 +67,9 @@ watch(
   () => (focusAgain.value += 1),
 )
 const open = computed(() => workspace.find(projectId.value))
-const view = computed(() => (projectId.value ? 'project' : 'home'))
+const view = computed(() =>
+  projectId.value ? 'project' : query('view') === 'exports' ? 'exports' : 'home',
+)
 
 function navigate(
   project: string | null,
@@ -116,6 +122,9 @@ const annotations = useAnnotations(() => projectId.value)
 const siteNames = computed(() =>
   Object.fromEntries(sites.value.map((site) => [site.id, site.name])),
 )
+const projectExports = computed(() =>
+  workspace.exports.value.filter((e) => e.projectId === projectId.value),
+)
 
 // ---- map and panel ----
 const fmap = useTemplateRef('fmap')
@@ -132,7 +141,8 @@ const { width: panelWidth, startResize } = useResizablePanel('pce.map.panelWidth
 })
 const projectTab = ref<MapPanelTab>('tiles')
 const highlightId = ref<string | null>(null)
-const show = reactive({ tiles: true, sites: true, annotations: true })
+const show = reactive({ tiles: true, sites: true, annotations: true, exports: true })
+const selectedExportId = ref<string | null>(null)
 
 // With a project open, the map shows that project only.
 const shownProjects = computed(() =>
@@ -141,6 +151,10 @@ const shownProjects = computed(() =>
     : workspace.projects.value.filter((p) => workspace.isVisible(p.project.id)),
 )
 const overviewProjects = computed(() => (projectId.value ? [] : shownProjects.value))
+const liveProjects = computed(() => new Set(workspace.projects.value.map((p) => p.project.id)))
+const overviewExports = computed(() =>
+  projectId.value ? projectExports.value : workspace.visibleExports.value,
+)
 const overviewAnnotations = computed(() => overviewProjects.value.flatMap((p) => p.rawAnnotations))
 const legend = shownProjects
 
@@ -298,6 +312,19 @@ function onMapClick(event: L.LeafletMouseEvent): void {
       ),
     )
   }
+  if (show.exports) {
+    for (const r of overviewExports.value) {
+      if (!r.polygon || !inside(r.polygon)) continue
+      entries.push(
+        popupEntry(
+          r.filename,
+          [`Export · ${r.siteName} · ${formatBytes(r.sizeBytes)}`],
+          [{ label: 'Show export', run: () => navigate(r.projectId, `export:${r.id}`) }],
+          '#3ee8d0',
+        ),
+      )
+    }
+  }
   if (!entries.length) return
   const box = document.createElement('div')
   box.className = 'lz-pop'
@@ -379,7 +406,35 @@ function applyFocus(): void {
     return
   }
   if (appliedFocus === key || !id) return
-  if (kind === 'site' || kind === 'tile') {
+  if (kind === 'export') {
+    const record = workspace.exports.value.find((e) => e.id === id)
+    if (!record) return
+    const orphan = !workspace.find(record.projectId)
+    // An export of a deleted project is shown in the exports list, on its own.
+    if (orphan) {
+      if (projectId.value || query('view') !== 'exports') {
+        void router.replace({ path: '/', query: { view: 'exports', focus: focus.value } })
+        return
+      }
+      selectedExportId.value = id
+      show.exports = true
+      appliedFocus = key
+      setTimeout(() => fit(L.latLngBounds(ringToLatLngs(record.polygon ?? []))))
+      return
+    }
+    // An export is shown inside its project (the old export map links carry no project).
+    if (record.projectId !== projectId.value) {
+      void router.replace({ path: '/', query: { project: record.projectId, focus: focus.value } })
+      return
+    }
+    if (!loaded.value) return
+    selectedExportId.value = id
+    show.exports = true
+    projectTab.value = 'exports'
+    fittedProject = projectId.value
+    // After the project map's own fit to its freshly loaded tiles.
+    setTimeout(() => fit(L.latLngBounds(ringToLatLngs(record.polygon ?? []))))
+  } else if (kind === 'site' || kind === 'tile') {
     if (!loaded.value) return
     fittedProject = projectId.value
     projectTab.value = kind === 'site' ? 'sites' : 'tiles'
@@ -409,10 +464,16 @@ watch(
 watch(
   () => query('tab'),
   (tab) => {
-    if (['tiles', 'sites', 'annotations'].includes(tab)) projectTab.value = tab as MapPanelTab
+    if (['tiles', 'sites', 'annotations', 'exports'].includes(tab))
+      projectTab.value = tab as MapPanelTab
+    if (tab === 'exports' && !projectId.value)
+      void router.replace({ path: '/', query: { view: 'exports' } })
   },
   { immediate: true },
 )
+watch(focus, (value) => {
+  if (!value.startsWith('export:')) selectedExportId.value = null
+})
 watch(projectId, () => {
   if (!focus.value && !query('tab')) projectTab.value = 'tiles'
 })
@@ -421,6 +482,16 @@ watch(annotations.selectedId, (id, previous) => {
   // Unselecting the focused annotation drops the focus (not a reload that forgot another one).
   else if (previous && focus.value === `annotation:${previous}`) clearFocus()
 })
+function showExport(id: string | null): void {
+  const record = workspace.exports.value.find((e) => e.id === id)
+  if (record && !workspace.find(record.projectId))
+    navigate(null, `export:${record.id}`, { view: 'exports' })
+  else if (record) navigate(record.projectId, `export:${record.id}`)
+  else {
+    selectedExportId.value = null
+    clearFocus()
+  }
+}
 
 // ---- search ----
 const search = ref('')
@@ -456,6 +527,14 @@ const hits = computed<Hit[]>(() => {
           focus: `annotation:${a.id}`,
         })
   }
+  for (const r of workspace.exports.value)
+    if (r.filename.toLowerCase().includes(q))
+      out.push({
+        label: r.filename,
+        detail: 'Export',
+        project: r.projectId,
+        focus: `export:${r.id}`,
+      })
   return out.slice(0, 40)
 })
 function pickHit(hit: Hit): void {
@@ -555,7 +634,7 @@ const boxProblem = computed(() => {
     [box.south, box.north, box.west, box.east].some((v) => v.trim() === '')
   )
     return 'Enter four numbers in decimal degrees.'
-  if (s! < -90 || s! > 90 || n! < -90 || n! > 90 || w! < -180 || w! > 180 || e! < -180 || e! > 180)
+  if (s! < -90 || n! > 90 || w! < -180 || e! > 180)
     return 'Latitudes go from -90 to 90, longitudes from -180 to 180.'
   if (!(n! > s!)) return 'North must be greater than south.'
   if (!(e! > w!)) return 'East must be greater than west.'
@@ -827,7 +906,6 @@ function selectLayer(layerId: string): void {
 // Who else is in this project now, and whether someone else holds its lock.
 const { inProject } = usePeople()
 const othersHere = computed(() => inProject(projectId.value))
-// One person can hold several projects' locks: look for this project's.
 const otherEditor = computed(() => {
   for (const person of othersHere.value) {
     const lock = editingIn(person, projectId.value)
@@ -874,8 +952,6 @@ async function onProjectDeleted(): Promise<void> {
   navigate(null)
   await workspace.reload()
 }
-const formatDate = (iso: string | undefined) =>
-  iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—'
 async function onUploaded(id: string): Promise<void> {
   await workspace.reload()
   if (id === projectId.value) await reload()
@@ -905,6 +981,8 @@ function onKeydown(event: KeyboardEvent): void {
   enteringBox.value = false
   stopPickingTiles()
 }
+const formatDate = (iso: string | undefined) =>
+  iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—'
 const sitesReady = computed(() => sites.value.filter((s) => s.status === 'ready').length)
 
 onMounted(() => {
@@ -940,7 +1018,13 @@ onBeforeUnmount(() => {
         @draw="onDraw"
         @draw-end="drawing = false"
       />
-      <OverviewLayer :map="leaflet" :projects="overviewProjects" :show="show" />
+      <OverviewLayer
+        :map="leaflet"
+        :projects="overviewProjects"
+        :exports="overviewExports"
+        :show="show"
+        :selected-export-id="selectedExportId"
+      />
       <AnnotationMarkers
         v-if="!projectId && show.annotations"
         :map="leaflet"
@@ -1153,9 +1237,7 @@ onBeforeUnmount(() => {
           </header>
           <dl v-if="open" class="info">
             <dt>Tiles</dt>
-            <dd>
-              {{ open.project.tileCount }} · {{ layerState.groups.value.length || 1 }} surveys
-            </dd>
+            <dd>{{ open.project.tileCount }} · {{ open.project.layers?.length ?? 1 }} surveys</dd>
             <dt>CRS</dt>
             <dd>{{ open.project.crs ?? '—' }}</dd>
             <template v-if="open.project.stats">
@@ -1283,10 +1365,12 @@ onBeforeUnmount(() => {
               @deleted="onProjectDeleted"
             />
           </details>
+
           <MapSidePanel
             v-model:tab="projectTab"
             embedded
-            :tabs="['tiles', 'sites', 'annotations']"
+            :tabs="['tiles', 'sites', 'annotations', 'exports']"
+            :extra-counts="{ exports: projectExports.length }"
             :groups="layerState.groups.value"
             :active-id="layerState.activeId.value"
             :notice="layerState.notice.value"
@@ -1314,7 +1398,35 @@ onBeforeUnmount(() => {
                 :site-names="siteNames"
               />
             </template>
+            <template #exports>
+              <ExportsPanel
+                :exports="projectExports"
+                :selected-id="selectedExportId"
+                :can-delete="auth.isEditor.value"
+                :editing-id="canEdit ? projectId : null"
+                :live-projects="liveProjects"
+                @show="showExport"
+                @changed="workspace.reload()"
+              />
+            </template>
           </MapSidePanel>
+        </div>
+
+        <!-- Every export -->
+        <div v-else-if="view === 'exports'" class="pane">
+          <button type="button" class="back" @click="navigate(null)">
+            <AppIcon name="back" /> All projects
+          </button>
+          <h1>Exports</h1>
+          <ExportsPanel
+            :exports="workspace.visibleExports.value"
+            :selected-id="selectedExportId"
+            :live-projects="liveProjects"
+            :can-delete="auth.isEditor.value"
+            :editing-id="null"
+            @show="showExport"
+            @changed="workspace.reload()"
+          />
         </div>
 
         <!-- Home: every project -->
@@ -1323,7 +1435,7 @@ onBeforeUnmount(() => {
             v-model="search"
             class="search"
             type="search"
-            placeholder="Search projects, sites, tiles and annotations"
+            placeholder="Search projects, sites, tiles, annotations, exports"
             aria-label="Search"
           />
           <ul v-if="search.trim().length >= 2" class="hits" aria-label="Search results">
@@ -1341,6 +1453,7 @@ onBeforeUnmount(() => {
               <label><input v-model="show.tiles" type="checkbox" /> Tiles</label>
               <label><input v-model="show.sites" type="checkbox" /> Sites</label>
               <label><input v-model="show.annotations" type="checkbox" /> Annotations</label>
+              <label><input v-model="show.exports" type="checkbox" /> Export extents</label>
             </fieldset>
             <h2>Projects</h2>
             <ProjectsPanel
@@ -1351,6 +1464,11 @@ onBeforeUnmount(() => {
               @zoom="fit(projectBounds($event))"
               @deleted="workspace.reload()"
             />
+            <div class="home-actions">
+              <button type="button" @click="navigate(null, undefined, { view: 'exports' })">
+                <AppIcon name="download" /> Exports ({{ workspace.visibleExports.value.length }})
+              </button>
+            </div>
             <section class="new-data">
               <h2>{{ auth.isEditor.value ? 'New project from files' : 'Inspect files' }}</h2>
               <p class="muted">
@@ -1669,6 +1787,47 @@ onBeforeUnmount(() => {
   background: rgb(227 179 65 / 15%);
   color: var(--color-warning);
 }
+.hint {
+  margin: 0;
+}
+.here-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+.here-label {
+  color: var(--color-text-muted);
+}
+.here-person {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+}
+.here-person small {
+  color: var(--color-text-muted);
+}
+.here-person.editing {
+  border-color: var(--color-warning);
+}
+.other-editing {
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: rgb(227 179 65 / 10%);
+  font-size: var(--text-sm);
+}
+.manage-project summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-2);
+}
 .project :deep(.side-panel) {
   min-height: 20rem;
 }
@@ -1719,6 +1878,10 @@ onBeforeUnmount(() => {
   letter-spacing: 0.06em;
   color: var(--color-text-muted);
   margin-bottom: 4px;
+}
+.home-actions {
+  display: flex;
+  gap: var(--space-2);
 }
 .new-data {
   display: grid;
@@ -1774,47 +1937,6 @@ onBeforeUnmount(() => {
   .map-controls {
     left: 56px;
   }
-}
-.hint {
-  margin: 0;
-}
-.here-now {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
-}
-.here-label {
-  color: var(--color-text-muted);
-}
-.here-person {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-}
-.here-person small {
-  color: var(--color-text-muted);
-}
-.here-person.editing {
-  border-color: var(--color-warning);
-}
-.other-editing {
-  margin: 0;
-  padding: var(--space-2);
-  border: 1px solid var(--color-warning);
-  border-radius: var(--radius);
-  background: rgb(227 179 65 / 10%);
-  font-size: var(--text-sm);
-}
-.manage-project summary {
-  cursor: pointer;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  margin-bottom: var(--space-2);
 }
 </style>
 

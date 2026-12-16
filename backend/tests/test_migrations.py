@@ -21,7 +21,7 @@ class MigrationsTest(unittest.TestCase):
         (self.migrations / name).write_text(sql, encoding="utf-8")
 
     def test_the_foundation_migration_creates_the_spec_tables(self) -> None:
-        self.assertEqual([1, 2, 3, 5, 6, 8, 9], migrate(self.db_path))
+        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9], migrate(self.db_path))
 
         db = connect(self.db_path)
         self.addCleanup(db.close)
@@ -134,6 +134,55 @@ class MigrationsTest(unittest.TestCase):
             columns,
         )
 
+    def test_exports_are_independent_snapshots_with_current_metadata_only(self) -> None:
+        migrate(self.db_path)
+        db = connect(self.db_path)
+        self.addCleanup(db.close)
+
+        columns = [row["name"] for row in db.execute("PRAGMA table_info(exports)")]
+        self.assertEqual(
+            [
+                "id",
+                "project_id",
+                "project_name",
+                "site_id",
+                "site_name",
+                "filename",
+                "format",
+                "size_bytes",
+                "point_count",
+                "bounds",
+                "crs",
+                "classes_kept",
+                "recipe_snapshot",
+                "note",
+                "hidden",
+                "created_by",
+                "created_at",
+                "polygon_wgs84",
+                "polygon_crs",
+                "layer_id",
+                "layer_label",
+                "extent_source",
+            ],
+            columns,
+        )
+        self.assertEqual(
+            [("created_by", "users", "id")],
+            [
+                (row["from"], row["table"], row["to"])
+                for row in db.execute("PRAGMA foreign_key_list(exports)")
+            ],
+        )
+        self.assertEqual(
+            "0",
+            next(
+                row["dflt_value"]
+                for row in db.execute("PRAGMA table_info(exports)")
+                if row["name"] == "hidden"
+            ),
+        )
+
     def test_the_schema_enforces_roles_statuses_and_foreign_keys(self) -> None:
         migrate(self.db_path)
         db = connect(self.db_path)
@@ -168,8 +217,10 @@ class MigrationsTest(unittest.TestCase):
                 (1, "foundation"),
                 (2, "tiles"),
                 (3, "sites"),
+                (4, "exports"),
                 (5, "annotations"),
                 (6, "annotation_geometry"),
+                (7, "export_extent"),
                 (8, "project_appearance"),
                 (9, "notes_presence"),
             ],

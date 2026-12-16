@@ -48,6 +48,8 @@ export interface Site {
 /** The jobs a site starts: a build (`resultId` is the new dataset) or an export (the export id). */
 export type SiteJob = Job & { type: 'site-build' | 'export' }
 
+export type ExportFormat = 'laz' | 'las'
+
 const projectPath = (id: string) => `/api/projects/${encodeURIComponent(id)}`
 const sitePath = (id: string) => `/api/sites/${encodeURIComponent(id)}`
 
@@ -57,6 +59,11 @@ export function listSites(projectId: string, signal?: AbortSignal): Promise<Site
 
 export function getSite(siteId: string, signal?: AbortSignal): Promise<Site> {
   return apiFetch<Site>(sitePath(siteId), { signal })
+}
+
+/** The site's note ("" clears it); needs the project lock. */
+export function setSiteNote(siteId: string, note: string): Promise<Site> {
+  return apiFetch<Site>(sitePath(siteId), { method: 'PATCH', body: { note } })
 }
 
 /** How big a build would be, from the tiles the site covers (before its recipe). */
@@ -76,4 +83,17 @@ export function getSiteEstimate(siteId: string, signal?: AbortSignal): Promise<S
 
 export function buildSite(siteId: string, signal?: AbortSignal): Promise<SiteJob> {
   return apiFetch<SiteJob>(`${sitePath(siteId)}/build`, { method: 'POST', signal })
+}
+
+export function exportSite(
+  siteId: string,
+  body: { format: ExportFormat; note?: string | null },
+  signal?: AbortSignal,
+): Promise<SiteJob> {
+  const note = body.note?.trim()
+  return apiFetch<SiteJob>(`${sitePath(siteId)}/exports`, {
+    method: 'POST',
+    body: note ? { format: body.format, note } : { format: body.format },
+    signal,
+  })
 }

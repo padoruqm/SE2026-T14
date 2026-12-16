@@ -1,5 +1,5 @@
 <script lang="ts">
-export type MapPanelTab = 'projects' | 'tiles' | 'sites' | 'annotations' | 'inspect'
+export type MapPanelTab = 'projects' | 'tiles' | 'sites' | 'annotations' | 'exports' | 'inspect'
 </script>
 
 <script setup lang="ts">
@@ -21,7 +21,7 @@ const props = defineProps<{
   highlightId: string | null
   loaded: boolean
   annotationCount?: number
-  /** The tabs shown, in order; the home map adds projects and inspect. */
+  /** The tabs shown, in order; the home map adds projects, exports and inspect. */
   tabs?: MapPanelTab[]
   /** Counts of the extra tabs. */
   extraCounts?: Partial<Record<MapPanelTab, number>>
@@ -51,6 +51,7 @@ const LABELS: Record<MapPanelTab, string> = {
   tiles: 'Tiles',
   sites: 'Sites',
   annotations: 'Annotations',
+  exports: 'Exports',
   inspect: 'Inspect',
 }
 const TABS = computed(() =>
@@ -347,7 +348,7 @@ const toggle = (group: LayerGroup) => toggled.set(group.id, !isOpen(group))
     </div>
 
     <div
-      v-for="extra in ['projects', 'inspect'] as const"
+      v-for="extra in ['projects', 'exports', 'inspect'] as const"
       :id="`map-tabpanel-${extra}`"
       :key="extra"
       role="tabpanel"

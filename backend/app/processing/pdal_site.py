@@ -237,6 +237,20 @@ class PdalSiteProcessor:
             raise ProcessingInputError("A tile header could not be read") from exc
         return self._run(site_pipeline(inputs, polygon, ops, output, scale), output)
 
+    def export(self, input_path: Path, output: Path) -> LasMetadata:
+        """Write a standalone LAS/LAZ copy of a built site without changing its points."""
+        if not input_path.is_file():
+            raise ProcessingInputError(f"Site dataset is missing: {input_path.name}")
+        try:
+            scale = read_scale(input_path)
+        except (InvalidPointCloudError, OSError) as exc:
+            raise ProcessingInputError("The site dataset header could not be read") from exc
+        pipeline = [
+            {"type": "readers.las", "filename": str(input_path), "tag": "site"},
+            writer_stage(output, scale, ["site"]),
+        ]
+        return self._run(pipeline, output)
+
     def _run(self, pipeline: list[Stage], output: Path) -> LasMetadata:
         if output.exists():
             raise ProcessingInputError("The output file must not already exist")

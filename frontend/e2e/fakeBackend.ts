@@ -12,6 +12,7 @@ const PROJECT = fixture('project')
 const FOOTPRINTS = fixture('footprints')
 const INSPECTION = fixture('inspect')
 const SITES = fixture('sites') as FakeSite[]
+const EXPORTS = fixture('exports') as Record<string, unknown>[]
 const POINTCLOUD = fixture('pointcloud')
 // A tiny 1,600-point octree stands in for the site's build.
 const OCTREE_DIR = 'potree'
@@ -160,6 +161,20 @@ export async function fakeBackend(
       }
 
       if (pathname === '/api/limits') return reply({ maxUploadBytes: 536_870_912 })
+      if (pathname === '/api/exports' && method === 'GET') {
+        const url = new URL(request.url())
+        const projectId = url.searchParams.get('projectId')
+        const siteId = url.searchParams.get('siteId')
+        const includeHidden = editor && url.searchParams.get('includeHidden') === 'true'
+        return reply(
+          EXPORTS.filter(
+            (record) =>
+              (!projectId || record.projectId === projectId) &&
+              (!siteId || record.siteId === siteId) &&
+              (includeHidden || record.hidden !== true),
+          ),
+        )
+      }
       if (pathname === '/api/inspect' && method === 'POST') {
         const { files } = request.postDataJSON() as { files: unknown[] }
         return reply({
