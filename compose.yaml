@@ -1,5 +1,6 @@
 services:
   backend:
+    restart: unless-stopped
     depends_on:
       minio:
         condition: service_healthy
@@ -26,8 +27,15 @@ services:
       APP_AUTH_DISABLED: ${APP_AUTH_DISABLED:-0}
       # Demo accounts only: name:role:password,...
       APP_USERS: ${APP_USERS:-editor:editor:editor-demo,viewer:viewer:viewer-demo}
+    # Only this machine reaches the API directly; everyone else goes through nginx (/api).
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    # A runaway PDAL job stops here instead of starving the machine.
+    deploy:
+      resources:
+        limits:
+          memory: ${BACKEND_MEMORY_LIMIT:-12g}
+          cpus: "${BACKEND_CPU_LIMIT:-8}"
     volumes:
       - point-cloud-data:/var/lib/point-cloud-explorer
     healthcheck:
@@ -42,6 +50,7 @@ services:
       retries: 3
 
   frontend:
+    restart: unless-stopped
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -63,6 +72,7 @@ services:
 
   # MinIO images are pinned to a maintained, reproducible Chainguard build.
   minio:
+    restart: unless-stopped
     image: cgr.dev/chainguard/minio@sha256:8cde9032435b9e5c99e2b19a72307e42ee733c8f7e00c918752a146564acae0e
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
@@ -72,6 +82,10 @@ services:
       - "127.0.0.1:${MINIO_CONSOLE_PORT:-9101}:9001"
     volumes:
       - object-data:/data
+    deploy:
+      resources:
+        limits:
+          memory: ${MINIO_MEMORY_LIMIT:-2g}
     healthcheck:
       test:
         - CMD
