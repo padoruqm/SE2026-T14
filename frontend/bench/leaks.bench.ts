@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { expect, test, type CDPSession, type Page } from '@playwright/test'
 
-import { logIn } from './datasets'
+import { envCount, logIn, selectByName } from './datasets'
 import { domCounters, heapAfterGc, installProbes, loadState, waitUntilSettled } from './metrics'
 import { markdownTable, round, saveResults } from './report'
 
@@ -11,9 +11,10 @@ import { markdownTable, round, saveResults } from './report'
 // sites (BENCH_LEAK_IDS: a JSON file {project, flat, small}).
 // See docs/benchmarks.md.
 
-const CYCLES = Number(process.env.BENCH_CYCLES ?? 12)
 /** Cycles left out of the trend: caches, lazy chunks and JIT settle in them. */
 const WARMUP = 2
+/** More than the warm-up, or the trend would compare a cycle with itself. */
+const CYCLES = envCount('BENCH_CYCLES', 12, WARMUP + 1)
 const MAX_HEAP_GROWTH_MB = Number(process.env.BENCH_MAX_HEAP_GROWTH_MB ?? 8)
 const MAX_NODE_GROWTH = Number(process.env.BENCH_MAX_NODE_GROWTH ?? 400)
 const MAX_LISTENER_GROWTH = Number(process.env.BENCH_MAX_LISTENER_GROWTH ?? 60)
@@ -69,6 +70,7 @@ interface Sample {
   nodes: number
   listeners: number
   potreeNodes: number
+  clouds: number
   pointBuffersMB: number
   webgl: number
 }
@@ -84,6 +86,7 @@ async function sample(page: Page, session: CDPSession): Promise<Sample> {
     nodes: dom.nodes,
     listeners: dom.jsEventListeners,
     potreeNodes: state.nodes,
+    clouds: state.clouds,
     pointBuffersMB: state.pointBuffersMB,
     webgl: await liveContexts(page),
   }
@@ -112,6 +115,8 @@ interface Scenario {
   name: string
   /** Where each cycle starts and ends: the state that is measured. */
   start: string
+  /** Point clouds open at `start`: 0 on the map, 1 in 3D. Nodes of any other are a leak. */
+  openClouds: 0 | 1
   ready: (page: Page) => Promise<void>
   /** One round trip, back at `start`. */
   cycle: (page: Page) => Promise<void>
@@ -121,6 +126,7 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'Map → 3D site → map',
     start: MAP,
+    openClouds: 0,
     ready: onMap,
     async cycle(page) {
       await go(page, site(ids.flat))
@@ -132,6 +138,7 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'Switch sites in 3D',
     start: site(ids.flat),
+    openClouds: 1,
     ready: in3d,
     async cycle(page) {
       await go(page, site(ids.small))
@@ -143,6 +150,7 @@ const SCENARIOS: Scenario[] = [
   {
     name: '3D tabs, hotkeys and tools',
     start: site(ids.flat),
+    openClouds: 1,
     ready: in3d,
     async cycle(page) {
       const canvas = page.locator('.editor-stage canvas')
@@ -178,6 +186,7 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'Map: open project → all projects',
     start: MAP,
+    openClouds: 0,
     ready: onMap,
     async cycle(page) {
       await go(page, '/')
@@ -192,13 +201,13 @@ const SCENARIOS: Scenario[] = [
 
 interface Result {
   name: string
+  openClouds: number
   samples: Sample[]
 }
 
 test('memory leaks: repeated round trips in one page', async ({ browser }) => {
   const results: Result[] = []
-  const only = process.env.BENCH_SCENARIO
-  for (const scenario of SCENARIOS.filter((s) => !only || s.name.includes(only))) {
+  for (const scenario of selectByName('BENCH_SCENARIO', SCENARIOS)) {
     const context = await browser.newContext()
     await logIn(context)
     const page = await context.newPage()
@@ -221,11 +230,11 @@ test('memory leaks: repeated round trips in one page', async ({ browser }) => {
       console.log(
         `${scenario.name} ${cycle + 1}/${CYCLES}: ${round(now.heapMB, 1)} MB heap, ` +
           `${now.nodes} DOM nodes, ${now.listeners} listeners, ${now.potreeNodes} octree nodes ` +
-          `(${round(now.pointBuffersMB, 1)} MB), ${now.webgl} WebGL contexts`,
+          `of ${now.clouds} clouds (${round(now.pointBuffersMB, 1)} MB), ${now.webgl} WebGL contexts`,
       )
     }
     expect.soft(warnings, `${scenario.name}: console`).toEqual([])
-    results.push({ name: scenario.name, samples })
+    results.push({ name: scenario.name, openClouds: scenario.openClouds, samples })
     await context.close()
   }
 
@@ -261,7 +270,26 @@ test('memory leaks: repeated round trips in one page', async ({ browser }) => {
     ),
   )
 
-  for (const { name, samples } of results) {
+  for (const { name, openClouds, samples } of results) {
+    // Nothing of a closed viewer stays in Potree's cache, after any cycle. The node count
+    // itself may grow in 3D: those are more nodes of the site that is open.
+    const kept = samples.map(({ clouds }) => clouds)
+    expect.soft(kept, `${name}: point clouds with loaded nodes`).toEqual(kept.map(() => openClouds))
+    if (openClouds === 0) {
+      const none = samples.map(() => 0)
+      expect
+        .soft(
+          samples.map((s) => s.potreeNodes),
+          `${name}: octree nodes left after closing`,
+        )
+        .toEqual(none)
+      expect
+        .soft(
+          samples.map((s) => s.pointBuffersMB),
+          `${name}: point buffers left after closing (MB)`,
+        )
+        .toEqual(none)
+    }
     expect.soft(trend(samples, 'heapMB'), `${name}: heap growth`).toBeLessThan(MAX_HEAP_GROWTH_MB)
     expect.soft(trend(samples, 'nodes'), `${name}: DOM node growth`).toBeLessThan(MAX_NODE_GROWTH)
     expect

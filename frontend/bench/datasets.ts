@@ -67,6 +67,35 @@ const USER = process.env.BENCH_USER ?? 'e'
 const PASSWORD = process.env.BENCH_PASSWORD ?? 'e'
 const JOB_POLL_MS = 250
 
+/** A whole number from the environment; anything else, or less than `min`, stops the run. */
+export function envCount(name: string, fallback: number, min: number): number {
+  const value = Number(process.env[name] || fallback)
+  if (!Number.isInteger(value) || value < min) {
+    throw new Error(`${name} must be a whole number of at least ${min}, got ${process.env[name]}`)
+  }
+  return value
+}
+
+/**
+ * The items a comma-separated filter variable names (by a part of their name), or all of them
+ * when it is not set. A filter that matches nothing is an error: a run that measures nothing
+ * must not pass.
+ */
+export function selectByName<T extends { name: string }>(variable: string, items: T[]): T[] {
+  const filter = process.env[variable]
+  const parts = filter?.split(',').filter(Boolean)
+  const selected = parts ? items.filter(({ name }) => parts.some((p) => name.includes(p))) : items
+  if (!selected.length) {
+    const names = items.map(({ name }) => name).join(', ') || 'none'
+    throw new Error(
+      filter === undefined
+        ? 'There is nothing to run: the list is empty'
+        : `${variable}="${filter}" matches nothing. Available: ${names}`,
+    )
+  }
+  return selected
+}
+
 /** Read the dataset list from the JSON file named by BENCH_DATASETS, filtered by BENCH_ONLY. */
 export async function readDatasetSpecs(): Promise<DatasetSpec[]> {
   const path = process.env.BENCH_DATASETS
@@ -82,9 +111,7 @@ export async function readDatasetSpecs(): Promise<DatasetSpec[]> {
   ) {
     throw new Error(`${path} must be a list of { name, file }, { name, site } or { name, id }`)
   }
-  // BENCH_ONLY: comma-separated substrings of dataset names to keep.
-  const only = process.env.BENCH_ONLY?.split(',').filter(Boolean)
-  return only ? specs.filter((spec) => only.some((part) => spec.name.includes(part))) : specs
+  return selectByName('BENCH_ONLY', specs)
 }
 
 type Response = Awaited<ReturnType<APIRequestContext['get']>>

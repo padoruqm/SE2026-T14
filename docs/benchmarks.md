@@ -98,7 +98,7 @@ Trên macOS, `native` ở chế độ headless đã dùng GPU thật. `BENCH_GL=
 
 5. Dọn: `docker compose -p se2026-t14-bench down -v`.
 
-Biến khác: `BENCH_RUNS` (3), `BENCH_ONLY=S1,S3` (lọc theo tên), `BENCH_CYCLES` (12), `BENCH_SCENARIO=<một phần tên>` (chạy một chu trình). Kết quả thô kèm thông tin máy nằm ở `frontend/bench/results/*.json` (bị git bỏ qua); bảng Markdown in ở cuối log.
+Biến khác: `BENCH_RUNS` (3), `BENCH_ONLY=S1,S3` (lọc theo tên), `BENCH_CYCLES` (12, ít nhất 3), `BENCH_SCENARIO=<một phần tên>` (chọn chu trình, nhiều tên cách nhau bằng dấu phẩy). Lần chạy không đo được gì thì fail: bộ lọc không khớp tên nào, danh sách rỗng, không có mục `site` nào, hoặc số lần chạy không hợp lệ. Kết quả thô kèm thông tin máy nằm ở `frontend/bench/results/*.json` (bị git bỏ qua); bảng Markdown in ở cuối log.
 
 Benchmark có config riêng (`playwright.bench.config.ts`, `testDir: ./bench`), nên `npx playwright test` thông thường không chạy chúng.
 
@@ -182,7 +182,7 @@ RSS của PotreeConverter tăng theo số điểm. Upload tile 11,9 MiB qua loop
 
 ### Cách đo
 
-`frontend/bench/leaks.bench.ts` lặp một chu trình thao tác `BENCH_CYCLES` lần trong **cùng một** trang. Route đổi bằng `history.pushState` như khi bấm link, nên nếu có rò rỉ thì nó tích luỹ thay vì bị xoá khi tải lại trang. Sau mỗi chu trình (đợi 0,8 giây cho request, việc giải mã và lưu đang dở), script ép GC rồi ghi: JS heap, số DOM node và listener (`Memory.getDOMCounters`), node octree và point buffer còn trong `Potree.lru`, và số WebGL context còn sống (theo dõi mọi `getContext('webgl…')` bằng `WeakRef`).
+`frontend/bench/leaks.bench.ts` lặp một chu trình thao tác `BENCH_CYCLES` lần trong **cùng một** trang. Route đổi bằng `history.pushState` như khi bấm link, nên nếu có rò rỉ thì nó tích luỹ thay vì bị xoá khi tải lại trang. Sau mỗi chu trình (đợi 0,8 giây cho request, việc giải mã và lưu đang dở), script ép GC rồi ghi: JS heap, số DOM node và listener (`Memory.getDOMCounters`), node octree và point buffer còn trong `Potree.lru`, số point cloud mà các node đó thuộc về, và số WebGL context còn sống (theo dõi mọi `getContext('webgl…')` bằng `WeakRef`).
 
 | Chu trình | Làm gì |
 | --- | --- |
@@ -193,7 +193,14 @@ RSS của PotreeConverter tăng theo số điểm. Upload tile 11,9 MiB qua loop
 
 Chu trình "mở bản xem export rồi quay lại danh sách" sẽ thêm cùng phần export (#162).
 
-Hai chu trình đầu là khởi động (cache, chunk tải lười, JIT), không tính vào xu hướng. Test fail khi, từ chu trình 2 đến chu trình cuối, heap tăng từ 8 MB trở lên, DOM node từ 400, listener từ 60, khi có nhiều WebGL context sống hơn sau chu trình 1, hoặc khi console báo "Too many active WebGL contexts" hay lỗi trang.
+Test fail khi có một trong các điều sau:
+
+- **Viewer đã đóng còn để lại node hay buffer**, ở bất kỳ chu trình nào. Trên bản đồ, `Potree.lru` phải trống: 0 node, 0 MB buffer. Trong 3D, mọi node phải thuộc đúng một point cloud là site đang mở.
+- Từ chu trình 2 đến chu trình cuối, heap tăng từ 8 MB trở lên, DOM node từ 400, hoặc listener từ 60. Hai chu trình đầu là khởi động (cache, chunk tải lười, JIT), không tính vào xu hướng.
+- Có nhiều WebGL context sống hơn sau chu trình 1.
+- Console báo "Too many active WebGL contexts" hoặc trang có lỗi.
+
+Trong 3D, test không đặt ngưỡng cho số node, vì site đang mở có thể tải thêm node của chính nó. Test chỉ thấy những gì nằm trong cache của Potree. Buffer bị giữ ở chỗ khác không hiện trong các số này, vì typed array nằm ngoài V8 heap.
 
 ### Kết quả (20 chu trình, GPU headless, test qua)
 
@@ -208,7 +215,7 @@ Dự án có tile ở trên, site lớn là vùng S2 (2,07 triệu điểm), sit
 
 **Chạy dài 40 chu trình (map → 3D → map):** heap sau khi về bản đồ là 27,0 MB (chu trình 2), 27,5 (8), 27,8 (16), 27,9 (24), 28,1 (32), 28,3 (40). Tốc độ tăng giảm dần, nhưng đến chu trình 40 heap chưa đứng hẳn. DOM node (562), listener (289), node octree (0) và WebGL context (1) không đổi suốt 40 chu trình.
 
-**Node octree tăng trong chu trình "3D tabs": không phải rò rỉ.** Trong 20 chu trình, số node tăng đều 2 node mỗi chu trình (193 → 231). Test không đặt ngưỡng cho số này, nên nhóm kiểm tra thêm hai cách:
+**Node octree tăng trong chu trình "3D tabs": không phải rò rỉ.** Trong 20 chu trình, số node tăng đều 2 node mỗi chu trình (193 → 231). Mọi node đều thuộc site đang mở. Nhóm kiểm tra thêm hai cách:
 
 | Thử nghiệm | Node octree / buffer |
 | --- | --- |
@@ -217,9 +224,16 @@ Dự án có tile ở trên, site lớn là vùng S2 (2,07 triệu điểm), sit
 
 Nếu node bị giữ lại sai thì site nhỏ cũng phải tăng. Các node tăng thêm là node mới của chính site đang mở, và số này dừng ở 249. Cache của Potree còn có trần là 2 lần point budget (`Potree.pointLoadLimit`).
 
+**Kiểm tra chính bài test (16/12/2026).** Nhóm chạy lại đủ 20 chu trình sau khi thêm điều kiện về node và buffer: qua, heap tăng 0,8–1,2 MB. Sau đó cố ý bỏ lệnh `Potree.lru.disposeDescendants(root)` trong `dispose()`, và bài test fail như mong đợi:
+
+| Chu trình, khi bỏ bước dọn | Còn lại sau 4 chu trình |
+| --- | --- |
+| Map → 3D site → map | 386 node của 2 point cloud, 98,8 MB (đúng ra là 0) |
+| Switch sites in 3D | 258 node của 2 point cloud, 62,3 MB (đúng ra là 1 point cloud) |
+
 **WebGL:** sau khi đóng 3D còn đúng **một** context, không tăng theo số lần mở. Potree 1.8.2 tạo nó để dò khả năng của trình duyệt (`Features`) và giữ suốt phiên.
 
-**Kết luận:** không thấy rò rỉ trong bốn chu trình trên. Sau khi đóng viewer, không còn node, point buffer, DOM node hay listener của nó. Heap tăng 0,8–1,5 MB sau 18 chu trình.
+**Kết luận:** không thấy rò rỉ trong bốn chu trình trên. Sau khi đóng viewer, cache của Potree không còn node hay point buffer nào của nó, và số DOM node, listener không tăng. Heap tăng 0,8–1,5 MB sau 18 chu trình.
 
 ### Những chỗ từng giữ viewer cũ
 

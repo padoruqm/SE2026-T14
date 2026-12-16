@@ -1,6 +1,6 @@
-import { test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
-import { ensureDataset, logIn, readDatasetSpecs, type BenchDataset } from './datasets'
+import { ensureDataset, envCount, logIn, readDatasetSpecs, type BenchDataset } from './datasets'
 import {
   checkGlMode,
   describeMachine,
@@ -21,7 +21,7 @@ import { markdownTable, millions, round, saveResults } from './report'
 // R12 (#118): load each benchmark dataset in a fresh browser page and record time to
 // first points, time until loading settles, FPS and JS heap. See docs/benchmarks.md.
 
-const RUNS = Number(process.env.BENCH_RUNS ?? 3)
+const RUNS = envCount('BENCH_RUNS', 3, 1)
 const POINT_BUDGET = process.env.BENCH_POINT_BUDGET
   ? Number(process.env.BENCH_POINT_BUDGET)
   : undefined
@@ -101,6 +101,8 @@ test('load benchmark', async ({ browser }) => {
     }
     results.push({ dataset, runs })
   }
+
+  expect(results, 'no dataset was measured: only "site" specs open in 3D').not.toEqual([])
 
   const path = await saveResults('load', { machine, runs: RUNS, results })
   const rows = results.map(({ dataset, runs }) => [

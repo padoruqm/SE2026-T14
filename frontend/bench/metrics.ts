@@ -18,6 +18,8 @@ declare global {
 }
 
 interface PotreeNode {
+  /** The point cloud the node belongs to. */
+  octreeGeometry?: object
   geometry?: { attributes: Record<string, { array: ArrayBufferView }> } | null
 }
 
@@ -76,6 +78,8 @@ export async function installProbes(
 export interface LoadState {
   /** Loaded octree nodes held by Potree's global LRU. */
   nodes: number
+  /** Point clouds those nodes belong to: more than the one on screen is a closed viewer's. */
+  clouds: number
   /** Points in those nodes. */
   points: number
   /** Points Potree drew in the last frame (at most the point budget). */
@@ -92,14 +96,17 @@ export function loadState(page: Page): Promise<LoadState> {
   return page.evaluate(() => {
     const potree = (window as unknown as { Potree?: PotreeState }).Potree
     let bytes = 0
+    const clouds = new Set<unknown>()
     type Item = { node: PotreeNode; next: Item | null }
     for (let item = potree?.lru?.first as Item | null; item; item = item.next) {
+      clouds.add(item.node.octreeGeometry)
       for (const attribute of Object.values(item.node.geometry?.attributes ?? {})) {
         bytes += attribute.array.byteLength
       }
     }
     return {
       nodes: potree?.lru?.elements ?? 0,
+      clouds: clouds.size,
       points: potree?.lru?.numPoints ?? 0,
       visiblePoints: window.__bench.cloud?.deref()?.numVisiblePoints ?? 0,
       nodesLoading: potree?.numNodesLoading ?? 0,
