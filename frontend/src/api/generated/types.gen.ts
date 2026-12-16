@@ -30,6 +30,14 @@ export type Session = {
 export type Limits = {
     maxUploadBytes: number;
     /**
+     * Above this estimate a build is slow (a warning)
+     */
+    siteWarnPoints: number;
+    /**
+     * Above this estimate Build is refused (409)
+     */
+    siteMaxPoints: number;
+    /**
      * Each processing step (PDAL, 3D conversion) stops after this
      */
     jobTimeoutSeconds: number;
@@ -37,6 +45,14 @@ export type Limits = {
      * Builds, exports and 3D views running at once; the rest queue
      */
     jobWorkers: number;
+    /**
+     * Disk kept free; uploads and jobs are refused (409) below it
+     */
+    minFreeBytes: number;
+    /**
+     * Free disk on the server now
+     */
+    diskFreeBytes: number;
 };
 
 /**
