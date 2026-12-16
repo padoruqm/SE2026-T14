@@ -68,6 +68,7 @@ Compose đọc `.env` ở thư mục gốc repo. Biến không có trong các b�
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | `pce`, `pce-minio-dev` | Tài khoản root của MinIO, backend dùng làm khoá S3 |
 | `APP_S3_ENDPOINT`, `APP_S3_ACCESS_KEY`, `APP_S3_SECRET_KEY`, `APP_S3_REGION` | compose tự đặt | Chỉ khi chạy backend ngoài compose với một máy chủ S3 |
 | `APP_STORAGE_ROOT`, `APP_DB_PATH` | `/var/lib/point-cloud-explorer`, `<root>/app.db` | Trong container; giữ nguyên |
+| `PROXY_NETWORK_SUBNET`, `FRONTEND_PROXY_IP` | `172.30.255.0/24`, `172.30.255.2` | Mạng nội bộ frontend/backend; chọn subnet không trùng LAN/VPN, IP nginx phải nằm trong subnet |
 
 ### Tải công việc
 
@@ -108,13 +109,13 @@ Lệnh đầu chạy lại được an toàn (file đã có trong bucket với c
 ./scripts/backup.sh ~/pce-backups
 ```
 
-ghi ra `~/pce-backups/pce-<thời gian>/` gồm `app.db` (bản sao lưu SQLite trực tuyến: tài khoản, dự án, site, annotation) và `object-data.tar.gz` (volume của MinIO). Chạy được khi ứng dụng đang hoạt động. Hãy chạy trước khi nâng cấp và theo lịch (cron), rồi chép thư mục đó ra khỏi máy.
+ghi ra `~/pce-backups/pce-<thời gian>/` gồm `app.db` (bản sao lưu SQLite) và `object-data.tar.gz` (volume của MinIO). Script tạm dừng backend, frontend và MinIO trong lúc chụp cả hai để chúng thuộc cùng một trạng thái; stack tự khởi động lại sau khi backup, kể cả khi có lỗi. Dự kiến sẽ có thời gian gián đoạn ngắn. Hãy chạy trước khi nâng cấp và theo lịch (cron), rồi chép thư mục đó ra khỏi máy.
 
 ```bash
 ./scripts/restore.sh ~/pce-backups/pce-20261203-003956
 ```
 
-dừng stack, thay bucket và cơ sở dữ liệu bằng bản sao lưu rồi khởi động lại; hỏi xác nhận trước (đặt `RESTORE_YES=1` để bỏ qua câu hỏi). Mọi thứ lưu sau bản sao lưu sẽ mất. Đặt `COMPOSE_PROJECT_NAME` cho cả hai script khi stack không chạy với tên project `se2026-t14` (tên mặc định của compose theo thư mục repo).
+dừng stack, thay bucket và cơ sở dữ liệu bằng bản sao lưu rồi khởi động lại; hỏi xác nhận trước (đặt `RESTORE_YES=1` để bỏ qua câu hỏi). Script kiểm tra archive và integrity của SQLite trước khi dừng dịch vụ. Nếu có lỗi trong lúc restore, script báo lỗi và cố khởi động lại stack; hãy xác minh dữ liệu trước khi tiếp tục sử dụng. Mọi thứ lưu sau bản sao lưu sẽ mất. Đặt `COMPOSE_PROJECT_NAME` cho cả hai script khi stack không chạy với tên project `se2026-t14` (tên mặc định của compose theo thư mục repo).
 
 ## Nâng cấp
 

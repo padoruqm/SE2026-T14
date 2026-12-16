@@ -76,6 +76,7 @@ USER app
 
 EXPOSE 8000
 
-# Behind nginx: the client address comes from X-Forwarded-For (the login rate limit is
-# per name and address). Only nginx and this machine reach the port.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+ENV FORWARDED_ALLOW_IPS=127.0.0.1
+
+# Compose overrides FORWARDED_ALLOW_IPS with the nginx service's fixed address.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

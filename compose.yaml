@@ -25,8 +25,12 @@ services:
       APP_CACHE_MAX_GB: ${APP_CACHE_MAX_GB:-20}
       APP_MIN_FREE_GB: ${APP_MIN_FREE_GB:-5}
       APP_AUTH_DISABLED: ${APP_AUTH_DISABLED:-0}
+      FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.30.255.2}
       # Demo accounts only: name:role:password,...
       APP_USERS: ${APP_USERS:-editor:editor:editor-demo,viewer:viewer:viewer-demo}
+    networks:
+      - proxy
+      - storage
     # Only this machine reaches the API directly; everyone else goes through nginx (/api).
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
@@ -61,6 +65,9 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      proxy:
+        ipv4_address: ${FRONTEND_PROXY_IP:-172.30.255.2}
     ports:
       - "${FRONTEND_PORT:-5173}:80"
     healthcheck:
@@ -78,6 +85,8 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pce}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-pce-minio-dev}
+    networks:
+      - storage
     ports:
       - "127.0.0.1:${MINIO_CONSOLE_PORT:-9101}:9001"
     volumes:
@@ -104,3 +113,11 @@ services:
 volumes:
   point-cloud-data:
   object-data:
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: ${PROXY_NETWORK_SUBNET:-172.30.255.0/24}
+  storage:
+    internal: true

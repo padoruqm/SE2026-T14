@@ -31,8 +31,8 @@ Chạy từ thư mục gốc repository. Chi tiết trong [docs/OPERATIONS.md](.
 
 | Script | Việc làm |
 |---|---|
-| `backup.sh <thư mục>` | Sao lưu stack compose đang chạy: bản sao `app.db` (SQLite trực tuyến) và tarball volume MinIO, vào `<thư mục>/pce-<thời gian>/` |
-| `restore.sh <bản sao lưu>` | Dừng stack, thay cơ sở dữ liệu và bucket bằng bản sao lưu do `backup.sh` tạo, rồi khởi động lại (hỏi xác nhận; `RESTORE_YES=1` bỏ qua câu hỏi) |
+| `backup.sh <thư mục>` | Tạm dừng stack để chụp `app.db` và volume MinIO ở cùng trạng thái, rồi khởi động lại; lưu vào `<thư mục>/pce-<thời gian>/` |
+| `restore.sh <bản sao lưu>` | Kiểm tra archive và SQLite trước, dừng stack, thay cơ sở dữ liệu và bucket, rồi khởi động lại (hỏi xác nhận; `RESTORE_YES=1` bỏ qua câu hỏi) |
 | `smoke-test.sh [base-url]` | Kiểm tra đầu cuối qua nginx: đăng nhập, dự án, upload tile, build site, file 3D, export, tải về, dọn dẹp (`SMOKE_USER` / `SMOKE_PASSWORD`, mặc định `editor` / `editor-demo`) |
 
 ## Local commit hook

@@ -57,6 +57,23 @@ status=$(code -H 'Content-Type: application/json' \
   -d "{\"username\":\"$USER_NAME\",\"password\":\"$PASSWORD\"}" "$BASE/api/auth/login")
 if [ "$status" = 200 ]; then pass; else fail "HTTP $status"; exit 1; fi
 
+step "login throttling ignores forged forwarded IPs"
+rate_user="smoke-rate-limit-$(date +%s)-$$"
+rate_limit_ok=1
+for attempt in 1 2 3 4 5; do
+  status=$(code -H 'Content-Type: application/json' \
+    -H "X-Forwarded-For: 198.51.100.$attempt" \
+    -d "{\"username\":\"$rate_user\",\"password\":\"wrong\"}" "$BASE/api/auth/login")
+  if [ "$status" != 401 ]; then rate_limit_ok=0; break; fi
+done
+if [ "$rate_limit_ok" -eq 1 ]; then
+  status=$(code -H 'Content-Type: application/json' -H 'X-Forwarded-For: 203.0.113.99' \
+    -d "{\"username\":\"$rate_user\",\"password\":\"wrong\"}" "$BASE/api/auth/login")
+else
+  status="unexpected HTTP $status"
+fi
+[ "$status" = 429 ] && pass || fail "$status"
+
 step "create a project and take its lock"
 PROJECT=$(api -H 'Content-Type: application/json' -d '{"name":"smoke test (temporary)"}' \
   "$BASE/api/projects" | field "d['id']")
