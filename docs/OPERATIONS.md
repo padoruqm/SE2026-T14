@@ -68,7 +68,7 @@ Compose đọc `.env` ở thư mục gốc repo. Biến không có trong các b�
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | `pce`, `pce-minio-dev` | Tài khoản root của MinIO, backend dùng làm khoá S3 |
 | `APP_S3_ENDPOINT`, `APP_S3_ACCESS_KEY`, `APP_S3_SECRET_KEY`, `APP_S3_REGION` | compose tự đặt | Chỉ khi chạy backend ngoài compose với một máy chủ S3 |
 | `APP_STORAGE_ROOT`, `APP_DB_PATH` | `/var/lib/point-cloud-explorer`, `<root>/app.db` | Trong container; giữ nguyên |
-| `PROXY_NETWORK_SUBNET`, `FRONTEND_PROXY_IP` | `172.30.255.0/24`, `172.30.255.2` | Mạng nội bộ frontend/backend; chọn subnet không trùng LAN/VPN, IP nginx phải nằm trong subnet |
+| `PROXY_NETWORK_SUBNET`, `FRONTEND_PROXY_IP` | `172.30.255.0/24`, `172.30.255.10` | Mạng nội bộ frontend/backend; chọn subnet không trùng LAN/VPN, IP nginx phải nằm trong subnet |
 
 ### Tải công việc
 

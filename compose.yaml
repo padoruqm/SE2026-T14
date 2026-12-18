@@ -25,7 +25,7 @@ services:
       APP_CACHE_MAX_GB: ${APP_CACHE_MAX_GB:-20}
       APP_MIN_FREE_GB: ${APP_MIN_FREE_GB:-5}
       APP_AUTH_DISABLED: ${APP_AUTH_DISABLED:-0}
-      FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.30.255.2}
+      FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.30.255.10}
       # Demo accounts only: name:role:password,...
       APP_USERS: ${APP_USERS:-editor:editor:editor-demo,viewer:viewer:viewer-demo}
     networks:
@@ -67,7 +67,7 @@ services:
         condition: service_healthy
     networks:
       proxy:
-        ipv4_address: ${FRONTEND_PROXY_IP:-172.30.255.2}
+        ipv4_address: ${FRONTEND_PROXY_IP:-172.30.255.10}
     ports:
       - "${FRONTEND_PORT:-5173}:80"
     healthcheck:
@@ -120,4 +120,3 @@ networks:
       config:
         - subnet: ${PROXY_NETWORK_SUBNET:-172.30.255.0/24}
   storage:
-    internal: true

@@ -13,7 +13,7 @@ class ProxyHeadersTest(unittest.TestCase):
         async def app(scope, receive, send) -> None:  # type: ignore[no-untyped-def]
             observed.append(scope["client"])
 
-        middleware = ProxyHeadersMiddleware(app, trusted_hosts="172.30.255.2")
+        middleware = ProxyHeadersMiddleware(app, trusted_hosts="172.30.255.10")
         scope = {
             "type": "http",
             "client": (peer, 43120),
@@ -31,7 +31,7 @@ class ProxyHeadersTest(unittest.TestCase):
     def test_trusted_proxy_forwards_the_client_address(self) -> None:
         self.assertEqual(
             ("198.51.100.10", 0),
-            self._forwarded_client("172.30.255.2", "198.51.100.10"),
+            self._forwarded_client("172.30.255.10", "198.51.100.10"),
         )
 
 

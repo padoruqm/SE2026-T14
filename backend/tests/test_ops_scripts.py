@@ -205,6 +205,10 @@ sys.exit(return_code)
         result = self._run_script("restore.sh", str(backup))
 
         self.assertNotEqual(0, result.returncode)
+        sqlite_check = next(
+            call for call in self._calls() if "PRAGMA quick_check" in " ".join(call)
+        )
+        self.assertIn("mode=ro&immutable=1", " ".join(sqlite_check))
         self.assertFalse(any(call[:2] == ["compose", "stop"] for call in self._calls()))
 
     def test_restore_failure_attempts_to_restart_the_stack(self) -> None:

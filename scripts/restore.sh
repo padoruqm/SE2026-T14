@@ -21,7 +21,7 @@ docker run --rm -v "$source:/backup:ro" debian:bookworm-slim \
   sh -ec 'tar -tzf /backup/object-data.tar.gz >/dev/null'
 docker compose run --rm --no-deps -T --user 0:0 -v "$source:/backup:ro" backend python -c '
 import sqlite3
-db = sqlite3.connect("file:/backup/app.db?mode=ro", uri=True)
+db = sqlite3.connect("file:/backup/app.db?mode=ro&immutable=1", uri=True)
 result = db.execute("PRAGMA quick_check").fetchone()[0]
 db.close()
 if result != "ok":
