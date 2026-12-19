@@ -131,7 +131,7 @@ function setAll(visible: boolean): void {
           <span class="text">
             <strong>{{ entry.project.name }}</strong>
             <small>
-              {{ entry.project.tileCount }} tiles
+              {{ entry.project.tileCount }} tiles · {{ entry.project.siteCount }} sites
               <template v-if="entry.project.stats">
                 · {{ formatPointCount(entry.project.stats.pointCount) }} pts ·
                 {{ formatArea(entry.project.stats.areaKm2) }}</template

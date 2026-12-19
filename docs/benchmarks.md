@@ -89,10 +89,10 @@ Trên macOS, `native` ở chế độ headless đã dùng GPU thật. `BENCH_GL=
    BENCH_GL=native BENCH_ZOOM=8 npm run bench -- load                   # zoom vào giữa
    ```
 
-4. Bài `leaks` cần một dự án có hai site đã build. Tạo trên giao diện, rồi ghi ID (lấy từ URL của trang 3D) vào một file JSON. `flat` là site lớn, `small` là site nhỏ:
+4. Bài `leaks` cần một dự án có hai site đã build và một export của site lớn. Tạo trên giao diện, rồi ghi ID vào một file JSON: ID dự án và site lấy từ URL của trang 3D, ID export lấy từ URL của trang xem export. `flat` là site lớn, `small` là site nhỏ:
 
    ```sh
-   echo '{"project":"prj_…","flat":"site_…","small":"site_…"}' > /tmp/leak-ids.json
+   echo '{"project":"prj_…","flat":"site_…","small":"site_…","export":"exp_…"}' > /tmp/leak-ids.json
    BENCH_GL=native BENCH_CYCLES=20 BENCH_LEAK_IDS=/tmp/leak-ids.json npm run bench -- leaks
    ```
 
@@ -190,8 +190,7 @@ RSS của PotreeConverter tăng theo số điểm. Upload tile 11,9 MiB qua loop
 | Switch sites in 3D | Trên trang 3D: sang site nhỏ, đợi tải xong, quay lại site lớn. |
 | 3D tabs, hotkeys and tools | Bấm qua 9 tab công cụ; bật/tắt Box, Pins, Names, FPS, phép chiếu, bay (mỗi thứ hai lần); đổi chế độ màu 12 lần và nền 10 lần; mở và đóng bảng phím tắt. |
 | Map: open project → all projects | Bản đồ của dự án ↔ bản đồ mọi dự án. |
-
-Chu trình "mở bản xem export rồi quay lại danh sách" sẽ thêm cùng phần export (#162).
+| Export viewer → exports list | Mở bản xem 3D chỉ đọc của một export, đợi tải xong, quay lại danh sách export. |
 
 Test fail khi có một trong các điều sau:
 
@@ -212,6 +211,9 @@ Dự án có tile ở trên, site lớn là vùng S2 (2,07 triệu điểm), sit
 | Switch sites in 3D | 33,0 | 33,7 → 34,6 | 0,9 | 0 | 0 | 193 / 49,4 MB (site đang mở) | 2 |
 | 3D tabs, hotkeys and tools | 33,0 | 33,8 → 35,3 | 1,5 | 0 | 0 | 231 / 58,8 MB (site đang mở) | 2 |
 | Map: open project → all projects | 3,6 | 4,5 → 5,5 | 1,0 | 0 | 0 | 0 / 0 MB | 0 |
+| Export viewer → exports list (đo 19/12/2026) | 3,5 | 26,3 → 26,9 | 0,6 | 0 | 0 | 0 / 0 MB | 1 |
+
+Chu trình export được thêm sau, khi phần export đã vào `dev`. Lượt chạy ngày 19/12/2026 gồm đủ 5 chu trình và qua, export là LAZ của site lớn. Bốn chu trình còn lại trong lượt này khớp với bảng trên: heap tăng 0,9–1,6 MB, DOM node không tăng, listener tăng tối đa 1.
 
 **Chạy dài 40 chu trình (map → 3D → map):** heap sau khi về bản đồ là 27,0 MB (chu trình 2), 27,5 (8), 27,8 (16), 27,9 (24), 28,1 (32), 28,3 (40). Tốc độ tăng giảm dần, nhưng đến chu trình 40 heap chưa đứng hẳn. DOM node (562), listener (289), node octree (0) và WebGL context (1) không đổi suốt 40 chu trình.
 
@@ -233,7 +235,7 @@ Nếu node bị giữ lại sai thì site nhỏ cũng phải tăng. Các node t�
 
 **WebGL:** sau khi đóng 3D còn đúng **một** context, không tăng theo số lần mở. Potree 1.8.2 tạo nó để dò khả năng của trình duyệt (`Features`) và giữ suốt phiên.
 
-**Kết luận:** không thấy rò rỉ trong bốn chu trình trên. Sau khi đóng viewer, cache của Potree không còn node hay point buffer nào của nó, và số DOM node, listener không tăng. Heap tăng 0,8–1,5 MB sau 18 chu trình.
+**Kết luận:** không thấy rò rỉ trong năm chu trình trên. Sau khi đóng viewer, cache của Potree không còn node hay point buffer nào của nó, và số DOM node, listener không tăng. Heap tăng 0,8–1,5 MB sau 18 chu trình.
 
 ### Những chỗ từng giữ viewer cũ
 

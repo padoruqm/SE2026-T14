@@ -35,13 +35,18 @@ class ProjectStatsTest(SiteApiCase):
         projects = (client or self.vera).get("/api/projects").json()
         return next(p for p in projects if p["id"] == self.project_id)
 
-    def test_stats_count_points_area_sites_and_annotations(self) -> None:
+    def test_stats_count_points_area_sites_exports_and_annotations(self) -> None:
         ready = self.new_site("Ready")["id"]
         self.assertEqual("succeeded", self.build(ready)["state"])
         stale = self.new_site("Stale", [[x, y + 1] for x, y in SITE])["id"]
         self.assertEqual("succeeded", self.build(stale)["state"])
         self.patch(stale, recipe={"version": 1, "ops": [CLASS_FILTER]})
         self.new_site("Empty", [[x, y + 2] for x, y in SITE])
+        self.clock.advance(60)
+        first = self.export(ready)["resultId"]
+        self.clock.advance(60)
+        hidden = self.export(ready)["resultId"]
+        self.alice.patch(f"/api/exports/{hidden}", json={"hidden": True})
         for title in ("Outfall", "Rock shelf"):
             self.clock.advance(60)
             response = self.alice.post(
@@ -60,10 +65,16 @@ class ProjectStatsTest(SiteApiCase):
                     {"empty": 1, "building": 0, "ready": 1, "stale": 1, "failed": 0},
                     stats["siteStatusCounts"],
                 )
+                self.assertEqual(1, stats["exportCount"])
+                self.assertEqual(
+                    self.vera.get(f"/api/exports/{first}").json()["createdAt"],
+                    stats["latestExportAt"],
+                )
+                self.assertEqual("2026-12-02T10:01:00.000Z", stats["latestExportAt"])
                 self.assertEqual(2, stats["annotationCount"])
-                self.assertEqual("2026-12-02T10:02:00.000Z", stats["lastActivityAt"])
+                self.assertEqual("2026-12-02T10:04:00.000Z", stats["lastActivityAt"])
 
-    def test_last_activity_follows_tiles_sites_and_annotations(self) -> None:
+    def test_last_activity_follows_tiles_sites_exports_and_annotations(self) -> None:
         start = self._project()["stats"]["lastActivityAt"]
         self.assertEqual("2026-12-02T10:00:00.000Z", start)
 

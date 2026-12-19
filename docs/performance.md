@@ -14,7 +14,7 @@ Mục tiêu hiệu năng của Point Cloud Explorer và bằng chứng đo đư�
 | T4 | Máy tính bảng ở budget nhẹ 300 nghìn điểm: **≥ 30 FPS** khi xoay | **Chưa đo trên máy tính bảng.** Giả lập bằng CPU của laptop (SwiftShader) đạt 16,3–18,7 FPS | Chưa kiểm chứng |
 | T5 | Chuyển đổi tile tới 30 triệu điểm **dưới 10 giây**, PotreeConverter **dưới 4 GiB** RSS | **Chưa có tile lớn để đo.** Với 4,13 triệu điểm: PotreeConverter 2,0 s, 636 MiB | Chưa kiểm chứng |
 | T6 | Build site 1–2 tile **dưới 10 giây**; site 4 tile (khoảng 18 triệu điểm) **dưới 30 giây** | Site 1 tile: 3,4–6,8 s. Site nhiều tile: chưa đo | Đạt với 1 tile; phần còn lại chưa kiểm chứng |
-| T7 | Bộ nhớ: sau **20 chu trình** mở/đóng, JS heap tăng **dưới 5 MB**, không còn node, point buffer, DOM node hay listener của viewer đã đóng | Heap tăng 0,8 MB (1,2 MB ở lượt chạy 40 chu trình); 0 node, 0 buffer; DOM node và listener không đổi. Ba chu trình khác: 0,9–1,5 MB | Đạt |
+| T7 | Bộ nhớ: sau **20 chu trình** mở/đóng, JS heap tăng **dưới 5 MB**, không còn node, point buffer, DOM node hay listener của viewer đã đóng | Heap tăng 0,8 MB (1,2 MB ở lượt chạy 40 chu trình); 0 node, 0 buffer; DOM node và listener không đổi. Bốn chu trình khác (gồm bản xem export): 0,6–1,5 MB | Đạt |
 | T8 | Bộ nhớ khi đang mở: JS heap **dưới 40 MB**, point buffer **dưới 100 MB** ở budget 1 triệu điểm | Heap 31–36 MB; buffer tối đa 63,3 MB (sau 60 chu trình thao tác) | Đạt |
 
 Không có GPU (CI, máy ảo) thì **không** đặt mục tiêu FPS: chỉ đạt 6–7 FPS ở 1 triệu điểm và 16–19 FPS ở 300 nghìn điểm.
@@ -56,4 +56,3 @@ Trên Linux có GPU, dùng `BENCH_GL=gpu` thay cho `native` khi chạy headless.
 1. Đo lại trên máy demo x86 để kết luận T2, và với tile khoảng 30 triệu điểm cùng site 4 tile cho T5, T6.
 2. Đo trên máy tính bảng thật (T4): mở trang 3D của một site bằng Chrome, chọn budget "Light (300k points, tablets)" và đọc bảng FPS.
 3. Thử bật Brotli trong PotreeConverter (`--encoding BROTLI`) để giảm dung lượng phải tải, rồi đo lại Settled và chi phí giải mã.
-4. Thêm chu trình bản xem export vào `leaks` khi phần export (#162) vào `dev`.
