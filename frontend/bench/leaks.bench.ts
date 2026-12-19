@@ -8,7 +8,7 @@ import { markdownTable, round, saveResults } from './report'
 
 // Memory leak audit of the current app: the same round trip is repeated in one page and the
 // state after it is compared across cycles. Needs a running stack with a project of two built
-// sites (BENCH_LEAK_IDS: a JSON file {project, flat, small}).
+// sites and an export (BENCH_LEAK_IDS: a JSON file {project, flat, small, export}).
 // See docs/benchmarks.md.
 
 /** Cycles left out of the trend: caches, lazy chunks and JIT settle in them. */
@@ -25,6 +25,7 @@ const ids = JSON.parse(
   project: string
   flat: string
   small: string
+  export: string
 }
 const MAP = `/?project=${ids.project}`
 const site = (id: string) => `/projects/${ids.project}/sites/${id}`
@@ -195,6 +196,19 @@ const SCENARIOS: Scenario[] = [
       await onMap(page)
       await page.getByRole('tab', { name: /Sites/ }).click()
       await page.getByRole('tab', { name: /Tiles/ }).click()
+    },
+  },
+  {
+    name: 'Export viewer → exports list',
+    start: '/?view=exports',
+    openClouds: 0,
+    ready: onMap,
+    async cycle(page) {
+      await go(page, `/exports/${ids.export}`)
+      await expect(page.locator('.export-viewer canvas')).toBeVisible({ timeout: 60_000 })
+      await waitUntilSettled(page, 1500)
+      await go(page, '/?view=exports')
+      await onMap(page)
     },
   },
 ]
