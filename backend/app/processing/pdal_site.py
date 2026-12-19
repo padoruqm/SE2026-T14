@@ -209,8 +209,15 @@ def site_pipeline(
     return stages
 
 
+def translate_pipeline(source: Path, output: Path, scale: Sequence[float]) -> list[Stage]:
+    return [
+        {"type": "readers.las", "filename": str(source), "tag": "r0"},
+        writer_stage(output, scale, ["r0"]),
+    ]
+
+
 class PdalSiteProcessor:
-    """Runs the site build pipeline with the `pdal` executable."""
+    """Runs the site build and export pipelines with the `pdal` executable."""
 
     key = "pdal-site"
 
@@ -237,19 +244,13 @@ class PdalSiteProcessor:
             raise ProcessingInputError("A tile header could not be read") from exc
         return self._run(site_pipeline(inputs, polygon, ops, output, scale), output)
 
-    def export(self, input_path: Path, output: Path) -> LasMetadata:
-        """Write a standalone LAS/LAZ copy of a built site without changing its points."""
-        if not input_path.is_file():
-            raise ProcessingInputError(f"Site dataset is missing: {input_path.name}")
+    def translate(self, source: Path, output: Path) -> LasMetadata:
+        """Copy `source` into `output` in the format of its suffix (LAS or LAZ)."""
         try:
-            scale = read_scale(input_path)
+            scale = read_scale(source)
         except (InvalidPointCloudError, OSError) as exc:
-            raise ProcessingInputError("The site dataset header could not be read") from exc
-        pipeline = [
-            {"type": "readers.las", "filename": str(input_path), "tag": "site"},
-            writer_stage(output, scale, ["site"]),
-        ]
-        return self._run(pipeline, output)
+            raise ProcessingInputError("The point cloud header could not be read") from exc
+        return self._run(translate_pipeline(source, output, scale), output)
 
     def _run(self, pipeline: list[Stage], output: Path) -> LasMetadata:
         if output.exists():

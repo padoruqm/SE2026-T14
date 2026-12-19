@@ -41,8 +41,13 @@ class SitesContractTest(unittest.TestCase):
             ("/api/sites/{id}", "get", ["200", "401", "404"]),
             ("/api/sites/{id}", "patch", ["200", *write, "422"]),
             ("/api/sites/{id}", "delete", ["204", *write]),
-            ("/api/sites/{id}/estimate", "get", ["200", "401", "404"]),
             ("/api/sites/{id}/build", "post", ["202", *write]),
+            ("/api/sites/{id}/exports", "post", ["202", *write, "422"]),
+            ("/api/exports", "get", ["200", "401"]),
+            ("/api/exports/{id}", "get", ["200", "401", "404"]),
+            ("/api/exports/{id}", "patch", ["200", *write, "422"]),
+            ("/api/exports/{id}", "delete", ["204", *write]),
+            ("/api/exports/{id}/download", "get", ["200", "206", "401", "404", "410"]),
             ("/api/projects/{id}", "delete", ["204", *write]),
         ]
         for path, method, statuses in expected:
@@ -60,7 +65,9 @@ class SitesContractTest(unittest.TestCase):
             "Site": "SiteResponse",
             "SiteCreate": "SiteCreate",
             "SiteUpdate": "SiteUpdate",
-            "SizeEstimate": "SizeEstimateResponse",
+            "Export": "ExportResponse",
+            "ExportCreate": "ExportCreate",
+            "ExportUpdate": "ExportUpdate",
         }
         for contract_name, implemented_name in pairs.items():
             with self.subTest(schema=contract_name):

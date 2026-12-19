@@ -112,24 +112,6 @@ class SiteCrudTest(SiteApiCase):
 
         self.assertEqual((4, 2), (project["tileCount"], project["siteCount"]))
 
-    def test_estimate_reports_intersecting_tiles_area_and_threshold(self) -> None:
-        site = self.new_site()
-
-        estimate = self.vera.get(f"/api/sites/{site['id']}/estimate")
-
-        self.assertEqual(200, estimate.status_code, estimate.text)
-        self.assertEqual(
-            (36, 2, "ok", 50_000_000, 150_000_000),
-            (
-                estimate.json()["points"],
-                estimate.json()["tiles"],
-                estimate.json()["level"],
-                estimate.json()["warnPoints"],
-                estimate.json()["maxPoints"],
-            ),
-        )
-        self.assertAlmostEqual(3000, estimate.json()["areaM2"], places=2)
-
     def test_a_site_can_use_another_layer(self) -> None:
         site = self.new_site(layerId=self.other["layerId"])
 
@@ -310,6 +292,7 @@ class SiteAccessTest(SiteApiCase):
             ("patch", f"/api/sites/{site['id']}", {"name": "V"}),
             ("delete", f"/api/sites/{site['id']}", None),
             ("post", f"/api/sites/{site['id']}/build", None),
+            ("post", f"/api/sites/{site['id']}/exports", {"format": "laz"}),
         ]
         for method, url, body in calls:
             with self.subTest(method=method, url=url):
@@ -325,6 +308,7 @@ class SiteAccessTest(SiteApiCase):
             ("patch", f"/api/sites/{site['id']}", {"name": "B"}),
             ("delete", f"/api/sites/{site['id']}", None),
             ("post", f"/api/sites/{site['id']}/build", None),
+            ("post", f"/api/sites/{site['id']}/exports", {"format": "laz"}),
         ]
         for method, url, body in calls:
             with self.subTest(method=method, url=url):
@@ -500,11 +484,40 @@ class SiteBuildJobTest(SiteApiCase):
         self.assertNotEqual(self.tiles[0]["layerId"], rebuilt["layerId"])
 
 
+class SiteAnnotationTest(SiteApiCase):
+    def annotate(self, **body):  # type: ignore[no-untyped-def]
+        return self.alice.post(
+            f"{self.url}/annotations", json={"title": "Rock", "lon": 150.86, "lat": -34.67, **body}
+        )
+
+    def test_an_annotation_site_must_belong_to_the_project(self) -> None:
+        site = self.new_site()
+
+        mine = self.annotate(siteId=site["id"])
+        self.assertEqual(201, mine.status_code, mine.text)
+        self.assertEqual(site["id"], mine.json()["siteId"])
+        missing = self.annotate(siteId="site_missing")
+        self.assertEqual(422, missing.status_code, missing.text)
+        self.assertEqual(
+            ["body", "siteId"], missing.json()["error"]["details"]["fields"][0]["location"]
+        )
+
+    def test_deleting_a_site_keeps_its_annotations_without_the_site(self) -> None:
+        site = self.new_site()
+        annotation = self.annotate(siteId=site["id"]).json()
+
+        self.assertEqual(204, self.alice.delete(f"/api/sites/{site['id']}").status_code)
+
+        kept = self.vera.get(f"{self.url}/annotations").json()
+        self.assertEqual([annotation["id"]], [a["id"] for a in kept])
+        self.assertIsNone(kept[0]["siteId"])
+
+
 class SiteBusyTest(SiteApiCase):
     def make_site_processor(self) -> FakeSiteProcessor:
         return FakeSiteProcessor(hold=True)
 
-    def test_a_running_build_blocks_builds_and_deletes(self) -> None:
+    def test_a_running_build_blocks_builds_exports_and_deletes(self) -> None:
         site = self.new_site()
         started = self.alice.post(f"/api/sites/{site['id']}/build")
         self.assertEqual(202, started.status_code)
@@ -513,6 +526,7 @@ class SiteBusyTest(SiteApiCase):
         self.assertEqual("building", self.site(site["id"])["status"])
         for method, url, body in (
             ("POST", f"/api/sites/{site['id']}/build", None),
+            ("POST", f"/api/sites/{site['id']}/exports", {"format": "laz"}),
             ("DELETE", f"/api/sites/{site['id']}", None),
             ("DELETE", self.url, None),
             ("DELETE", f"{self.url}/tiles/{self.tiles[0]['id']}", None),
@@ -529,29 +543,6 @@ class SiteBusyTest(SiteApiCase):
         self.assertEqual("succeeded", self.wait(started.json()["id"])["state"])
         # The recipe changed while building: the new dataset is already stale.
         self.assertEqual("stale", self.site(site["id"])["status"])
-
-
-class SiteSizeLimitTest(SiteApiCase):
-    site_warn_points = 30
-    site_max_points = 35
-
-    def test_estimate_over_the_maximum_refuses_the_build(self) -> None:
-        site = self.new_site()
-
-        estimate = self.vera.get(f"/api/sites/{site['id']}/estimate").json()
-        build = self.alice.post(f"/api/sites/{site['id']}/build")
-
-        self.assertEqual(
-            ("over", 30, 35),
-            (
-                estimate["level"],
-                estimate["warnPoints"],
-                estimate["maxPoints"],
-            ),
-        )
-        self.assertEqual(409, build.status_code, build.text)
-        self.assertIn("The site is too large", build.json()["error"]["message"])
-        self.assertEqual("empty", self.site(site["id"])["status"])
 
 
 class SiteStartupTest(SiteApiCase):

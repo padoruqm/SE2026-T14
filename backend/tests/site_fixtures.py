@@ -1,4 +1,4 @@
-"""Grid tiles with known points for site build tests.
+"""Grid tiles with known points for the site build and export tests.
 
 Three tiles of one survey (`Grid_000N.las`, EPSG:28356, LAS 1.2, point format
 1), each 10 x 6 points 10 m apart, side by side along X with a 10 m gap:
@@ -10,7 +10,6 @@ scale and offset overflows int32 (Y / 0.001 is above 2^31).
 from __future__ import annotations
 
 import math
-import shutil
 import struct
 import tempfile
 import threading
@@ -25,7 +24,7 @@ from pyproj import Transformer
 from test_crop_job import FakeConvert
 
 from app.main import create_app
-from app.services.las_metadata import LasBounds, LasMetadata, parse_las_metadata
+from app.services.las_metadata import LasBounds, LasMetadata
 
 CRS = "EPSG:28356"
 SCALE = 0.001
@@ -182,15 +181,11 @@ class FakeSiteProcessor:
         bounds = LasBounds(min(xs), min(ys), 10.0, max(xs), max(ys), 20.0)
         return self._write(output, bounds, self.point_count)
 
-    def export(self, input_path: Path, output: Path) -> LasMetadata:
-        self.started.set()
-        if not self.release.wait(timeout=10):
-            raise TimeoutError("test export processor was not released")
-        if self.error is not None:
-            raise self.error
-        output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(input_path, output)
-        return parse_las_metadata(output.read_bytes())
+    def translate(self, source: Path, output: Path) -> LasMetadata:
+        from app.processing.pdal_crop import _read_metadata
+
+        metadata = _read_metadata(source)
+        return self._write(output, metadata.bounds, metadata.point_count)
 
     @staticmethod
     def _write(output: Path, bounds: LasBounds, count: int) -> LasMetadata:
@@ -212,8 +207,6 @@ class SiteApiCase(unittest.TestCase):
     `vera` is a viewer. Subclasses pick the site processor."""
 
     project_name = "Kiama 2011"
-    site_warn_points = 50_000_000
-    site_max_points = 150_000_000
 
     def make_site_processor(self):  # type: ignore[no-untyped-def]
         return FakeSiteProcessor()
@@ -240,12 +233,7 @@ class SiteApiCase(unittest.TestCase):
 
     def make_app(self):  # type: ignore[no-untyped-def]
         return create_app(
-            secured_settings(
-                self.root,
-                max_upload_bytes=4 * 1024 * 1024,
-                site_warn_points=self.site_warn_points,
-                site_max_points=self.site_max_points,
-            ),
+            secured_settings(self.root, max_upload_bytes=4 * 1024 * 1024),
             self.convert,
             clock=self.clock,
             site_processor=self.pdal,

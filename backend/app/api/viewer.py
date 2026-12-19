@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
+from fastapi.responses import FileResponse
 
 from app.core.errors import ErrorResponse, NotFoundError
 from app.services.datasets import DatasetService
@@ -18,15 +19,16 @@ _VIEWER_ERRORS: dict[int | str, dict[str, Any]] = {
 
 @router.get(
     "/pointcloud/{point_cloud_id}/viewer/{path:path}",
-    response_class=Response,
+    response_class=FileResponse,
     responses=_VIEWER_ERRORS,
     include_in_schema=False,
 )
-async def get_viewer_file(point_cloud_id: str, path: str, request: Request) -> Response:
+def get_viewer_file(point_cloud_id: str, path: str, request: Request) -> Response:
+    # Sync: the object store client blocks, so this runs in the thread pool.
     storage = request.app.state.storage
     file = storage.converted_file(point_cloud_id, path)
     if file is None:
         # 404 for an unknown ID, 410 when the dataset existed but its data is gone.
-        DatasetService(storage, request.app.state.job_store).get(point_cloud_id)
+        DatasetService(request.app.state.storage, request.app.state.job_store).get(point_cloud_id)
         raise NotFoundError("Viewer file not found")
     return stored_response(request, file, storage.objects)
