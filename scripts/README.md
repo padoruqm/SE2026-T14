@@ -25,6 +25,16 @@ python -m unittest discover -s tests -p test_sample_data_script.py
 
 [demo.md](demo.md) là hướng dẫn demo: chuẩn bị máy và dữ liệu, kịch bản từng bước kèm lời thoại, cách xử lý sự cố và mẫu bản ghi. Chạy `smoke-test.sh` trước mỗi buổi demo.
 
+## Vận hành
+
+Chạy từ thư mục gốc repository. Chi tiết trong [docs/OPERATIONS.md](../docs/OPERATIONS.md).
+
+| Script | Việc làm |
+|---|---|
+| `backup.sh <thư mục>` | Tạm dừng stack để chụp `app.db` và volume MinIO ở cùng trạng thái, rồi khởi động lại; lưu vào `<thư mục>/pce-<thời gian>/` |
+| `restore.sh <bản sao lưu>` | Kiểm tra archive và SQLite trước, dừng stack, thay cơ sở dữ liệu và bucket, rồi khởi động lại (hỏi xác nhận; `RESTORE_YES=1` bỏ qua câu hỏi) |
+| `smoke-test.sh [base-url]` | Kiểm tra đầu cuối qua nginx: đăng nhập, dự án, upload tile, build site, file 3D, export, tải về, dọn dẹp (`SMOKE_USER` / `SMOKE_PASSWORD`, mặc định `editor` / `editor-demo`) |
+
 ## Local commit hook
 
 Sau khi cài `pre-commit` theo tài liệu chính thức phù hợp với máy của bạn, chạy tại root repository:

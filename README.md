@@ -27,6 +27,8 @@ docker compose up --build
 
 Backend chạy ở `linux/amd64` vì PotreeConverter chỉ có bản x86-64; trên Apple Silicon Docker giả lập nên build chậm hơn nhưng convert chạy được. Image frontend tải Potree bằng `scripts/fetch-potree.sh` (qua build context `scripts` trong `compose.yaml`), nên cần Docker Compose ≥ 2.17. Kết quả chạy trên bản clone sạch nằm ở [scripts/clean-machine-test.md](scripts/clean-machine-test.md).
 
+Cấu hình, sao lưu, khôi phục và nâng cấp: [docs/OPERATIONS.md](docs/OPERATIONS.md).
+
 Mở frontend tại `http://localhost:5173`; health endpoint backend là `http://localhost:8000/health`. Frontend chuyển tiếp `/api/` tới backend, nên không cần đặt URL backend trong trình duyệt. SQLite và cache cục bộ nằm trong named volume `point-cloud-data`; file bền vững nằm trong bucket MinIO ở volume `object-data`. Dừng dịch vụ bằng `docker compose down` (không dùng `-v` nếu muốn giữ dữ liệu). Các cổng và giới hạn upload có thể đổi qua `FRONTEND_PORT`, `BACKEND_PORT` và `APP_MAX_UPLOAD_BYTES`; không cần tạo hoặc commit `.env`.
 
 `APP_STORAGE=s3` dùng bucket S3/MinIO làm nguồn dữ liệu; máy chủ giữ cache giới hạn bởi `APP_CACHE_MAX_GB` (mặc định 20 GiB). `APP_MIN_FREE_GB` (mặc định 5 GiB) là dung lượng trống tối thiểu cần giữ trên đĩa. Compose khởi động MinIO và chờ endpoint sẵn sàng; nếu object store không truy cập được, backend báo lỗi `OBJECT_STORE_UNAVAILABLE` thay vì chờ vô hạn. Đổi `MINIO_ROOT_USER` và `MINIO_ROOT_PASSWORD` khỏi giá trị phát triển trước khi dùng ngoài máy cá nhân.

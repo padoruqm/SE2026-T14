@@ -1,5 +1,6 @@
 services:
   backend:
+    restart: unless-stopped
     depends_on:
       minio:
         condition: service_healthy
@@ -24,10 +25,21 @@ services:
       APP_CACHE_MAX_GB: ${APP_CACHE_MAX_GB:-20}
       APP_MIN_FREE_GB: ${APP_MIN_FREE_GB:-5}
       APP_AUTH_DISABLED: ${APP_AUTH_DISABLED:-0}
+      FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.30.255.10}
       # Demo accounts only: name:role:password,...
       APP_USERS: ${APP_USERS:-editor:editor:editor-demo,viewer:viewer:viewer-demo}
+    networks:
+      - proxy
+      - storage
+    # Only this machine reaches the API directly; everyone else goes through nginx (/api).
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    # A runaway PDAL job stops here instead of starving the machine.
+    deploy:
+      resources:
+        limits:
+          memory: ${BACKEND_MEMORY_LIMIT:-12g}
+          cpus: "${BACKEND_CPU_LIMIT:-8}"
     volumes:
       - point-cloud-data:/var/lib/point-cloud-explorer
     healthcheck:
@@ -42,6 +54,7 @@ services:
       retries: 3
 
   frontend:
+    restart: unless-stopped
     build:
       context: ./frontend
       dockerfile: Dockerfile
@@ -52,6 +65,9 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      proxy:
+        ipv4_address: ${FRONTEND_PROXY_IP:-172.30.255.10}
     ports:
       - "${FRONTEND_PORT:-5173}:80"
     healthcheck:
@@ -63,15 +79,22 @@ services:
 
   # MinIO images are pinned to a maintained, reproducible Chainguard build.
   minio:
+    restart: unless-stopped
     image: cgr.dev/chainguard/minio@sha256:8cde9032435b9e5c99e2b19a72307e42ee733c8f7e00c918752a146564acae0e
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pce}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-pce-minio-dev}
+    networks:
+      - storage
     ports:
       - "127.0.0.1:${MINIO_CONSOLE_PORT:-9101}:9001"
     volumes:
       - object-data:/data
+    deploy:
+      resources:
+        limits:
+          memory: ${MINIO_MEMORY_LIMIT:-2g}
     healthcheck:
       test:
         - CMD
@@ -90,3 +113,10 @@ services:
 volumes:
   point-cloud-data:
   object-data:
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: ${PROXY_NETWORK_SUBNET:-172.30.255.0/24}
+  storage:

@@ -71,8 +71,12 @@ class SessionResponse(BaseModel):
 
 class LimitsResponse(BaseModel):
     maxUploadBytes: int
+    siteWarnPoints: int = Field(description="Above this estimate a build is slow: a warning")
+    siteMaxPoints: int = Field(description="Above this estimate Build is refused")
     jobTimeoutSeconds: float = Field(description="Each processing step stops after this")
     jobWorkers: int = Field(description="Builds, exports and 3D views run this many at once")
+    minFreeBytes: int = Field(description="Disk kept free: uploads and jobs are refused below")
+    diskFreeBytes: int = Field(description="Free disk on the server now")
 
 
 _LOGIN_ERRORS: dict[int | str, dict[str, Any]] = {
@@ -175,6 +179,10 @@ def limits(request: Request, _: User = Depends(current_user)) -> LimitsResponse:
     settings = request.app.state.settings
     return LimitsResponse(
         maxUploadBytes=settings.max_upload_bytes,
+        siteWarnPoints=settings.site_warn_points,
+        siteMaxPoints=settings.site_max_points,
         jobTimeoutSeconds=settings.conversion_timeout_seconds,
         jobWorkers=settings.job_workers,
+        minFreeBytes=settings.min_free_bytes,
+        diskFreeBytes=request.app.state.storage.free_bytes(),
     )
