@@ -1,53 +1,22 @@
 # Scripts
 
-## Generate a sample point cloud
-
-From the repository root, run:
-
-```bash
-python scripts/generate-sample-las.py
-```
-
-The script creates a deterministic, synthetic LAS 1.2 file at
-`data/sample/demo.las` (under 1 KB, five points, EPSG:32648). It uses only Python's
-standard library and does not download data. Pass `--output <path>` to choose a
-different destination. LAS/LAZ files are Git-ignored; do not force-add the generated
-sample to a commit.
-
-Validate the generated sample with the backend test suite:
-
-```bash
-cd backend
-python -m unittest discover -s tests -p test_sample_data_script.py
-```
-
-## Demo
-
-[demo.md](demo.md) là hướng dẫn demo: chuẩn bị máy và dữ liệu, kịch bản từng bước kèm lời thoại, cách xử lý sự cố và mẫu bản ghi. Chạy `smoke-test.sh` trước mỗi buổi demo.
-
-## Vận hành
-
-Chạy từ thư mục gốc repository. Chi tiết trong [docs/OPERATIONS.md](../docs/OPERATIONS.md).
+Chạy từ thư mục gốc repository.
 
 | Script | Việc làm |
 |---|---|
-| `backup.sh <thư mục>` | Tạm dừng stack để chụp `app.db` và volume MinIO ở cùng trạng thái, rồi khởi động lại; lưu vào `<thư mục>/pce-<thời gian>/` |
-| `restore.sh <bản sao lưu>` | Kiểm tra archive và SQLite trước, dừng stack, thay cơ sở dữ liệu và bucket, rồi khởi động lại (hỏi xác nhận; `RESTORE_YES=1` bỏ qua câu hỏi) |
-| `smoke-test.sh [base-url]` | Kiểm tra đầu cuối qua nginx: đăng nhập, dự án, upload tile, build site, file 3D, export, tải về, dọn dẹp (`SMOKE_USER` / `SMOKE_PASSWORD`, mặc định `editor` / `editor-demo`) |
+| `backup.sh <thư mục>` | Sao lưu stack compose: tạm dừng stack để chụp `app.db` và volume MinIO ở cùng một trạng thái, rồi khởi động lại; lưu vào `<thư mục>/pce-<thời gian>/`. Xem [Vận hành](../docs/OPERATIONS.md#sao-lưu-và-khôi-phục) |
+| `restore.sh <bản sao lưu>` | Kiểm tra archive và SQLite trước, dừng stack, thay cơ sở dữ liệu và bucket bằng bản sao lưu do `backup.sh` tạo, rồi khởi động lại (hỏi xác nhận; `RESTORE_YES=1` bỏ qua câu hỏi) |
+| `smoke-test.sh [base-url]` | Kiểm tra đầu cuối qua nginx: đăng nhập, project, upload tile, build site, file 3D, export, tải về, dọn dẹp (`SMOKE_USER` / `SMOKE_PASSWORD`, mặc định `editor` / `editor-demo`). Chạy trước mỗi buổi demo ([kịch bản demo](../docs/DEMO.md)) |
+| `fetch-potree.sh` | Tải Potree 1.8.2 (kiểm checksum) vào `frontend/public/potree`; image frontend cũng chạy script này |
+| `generate-sample-las.py [--grid N] [--output path]` | File LAS 1.2 tổng hợp rất nhỏ (năm điểm, hoặc lưới N x N trên 100 m), EPSG:32648, chỉ dùng thư viện chuẩn; mặc định ghi `data/sample/demo.las` (file LAS/LAZ được Git-ignore) |
+| `generate-potree-fixture.py`, `generate-footprint-fixture.py` | Sinh lại fixture dùng trong test frontend |
+| `validate-commit-msg.sh` | Kiểm tra subject commit (`type(scope): subject`); dùng bởi hook pre-commit và CI |
+| `validate-repository-layout.sh` | Kiểm tra các thư mục và file gốc bắt buộc đều có |
+| `github/create-labels-and-milestones.sh` | Chỉ in kế hoạch label và milestone mặc định; chỉ gọi GitHub API khi truyền `--apply` |
 
-## Local commit hook
-
-Sau khi cài `pre-commit` theo tài liệu chính thức phù hợp với máy của bạn, chạy tại root repository:
+Hook kiểm tra commit message: cài [pre-commit](https://pre-commit.com), rồi
 
 ```bash
 pre-commit install --hook-type commit-msg
 git config commit.template .gitmessage
 ```
-
-Hook dùng `validate-commit-msg.sh` để kiểm tra Conventional Commit trước khi tạo commit. CI kiểm tra lại subject của toàn bộ commit trong PR, nên hook không phải cơ chế bảo vệ duy nhất.
-
-Không ghi phiên bản hoặc lệnh cài `pre-commit` trong repository vì chúng cần được xác minh ở môi trường thực tế trước khi chốt.
-
-## GitHub automation
-
-`github/create-labels-and-milestones.sh` chỉ in kế hoạch mặc định. Nó chỉ gọi GitHub API khi truyền `--apply`; không chạy script này trước khi nhóm duyệt rõ các thao tác remote.
