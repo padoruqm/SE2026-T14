@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from fastapi import Depends, FastAPI
 
+from app.api.admin import router as admin_router
 from app.api.annotations import router as annotations_router
 from app.api.auth import router as auth_router
 from app.api.datasets import router as datasets_router
@@ -14,6 +15,7 @@ from app.api.projects import router as projects_router
 from app.api.sites import router as sites_router
 from app.api.tiles import router as tiles_router
 from app.api.viewer import router as viewer_router
+from app.core.audit import install_audit
 from app.core.clock import Clock, utc_now
 from app.core.config import Settings
 from app.core.errors import register_error_handlers
@@ -29,7 +31,7 @@ from app.processing import (
     Processor,
 )
 from app.services import sites as sites_service
-from app.services.auth import ensure_dev_user, seed_users
+from app.services.auth import ensure_admin, ensure_dev_user, seed_users
 from app.storage.local import LocalDatasetStorage
 from app.storage.objects import ObjectStore
 
@@ -43,6 +45,8 @@ def _prepare_database(app: FastAPI) -> None:
         if settings.auth_disabled:
             ensure_dev_user(connection, now)
         seed_users(connection, settings.users, now)
+        if not settings.auth_disabled:
+            ensure_admin(connection, settings.admin_password, now)
         sites_service.mark_interrupted(connection, now)
     finally:
         connection.close()
@@ -104,12 +108,14 @@ def create_app(
         timeout_seconds=resolved_settings.conversion_timeout_seconds,
     )
     register_error_handlers(app)
+    install_audit(app)
     # Every router but auth requires a session; write routes add `require_editor`.
     protected = [Depends(current_user)]
     app.include_router(auth_router)
     app.include_router(projects_router, dependencies=protected)
     app.include_router(inspect_router, dependencies=protected)
     app.include_router(presence_router, dependencies=protected)
+    app.include_router(admin_router, dependencies=protected)
     app.include_router(tiles_router, dependencies=protected)
     app.include_router(sites_router, dependencies=protected)
     app.include_router(annotations_router, dependencies=protected)

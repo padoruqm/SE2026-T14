@@ -2,18 +2,34 @@
 import { RouterLink, RouterView } from 'vue-router'
 
 import { UserMenu } from '@/features/auth'
+import LimitsInfo from '@/features/help/LimitsInfo.vue'
 import PeopleMenu from '@/features/people/PeopleMenu.vue'
 import { startPresence } from '@/features/people/usePresence'
+import { useActing } from '@/features/admin/useActing'
+import { useAuth } from '@/features/auth/useAuth'
+import AppIcon from '@/shared/AppIcon.vue'
 import AppLogo from '@/shared/AppLogo.vue'
 
 startPresence()
+const auth = useAuth()
+const acting = useActing()
 
 // Add the Library link here once that page exists.
 const links = [{ to: '/', label: 'Map' }]
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ acting: auth.impersonator.value }">
+    <div v-if="auth.impersonator.value" class="acting-bar" role="alert">
+      <AppIcon name="eye" />
+      <span>
+        <strong>{{ auth.impersonator.value.username }}</strong> is acting as
+        <strong>{{ auth.user.value?.username }}</strong> ({{ auth.user.value?.role }}). Every change
+        is logged as {{ auth.impersonator.value.username }} acting as
+        {{ auth.user.value?.username }}.
+      </span>
+      <button type="button" @click="acting.stop()"><AppIcon name="close" /> Stop acting</button>
+    </div>
     <header class="app-bar">
       <RouterLink to="/" class="app-title">
         <AppLogo :size="22" />
@@ -25,6 +41,10 @@ const links = [{ to: '/', label: 'Map' }]
         </RouterLink>
       </nav>
       <div class="app-bar-end">
+        <RouterLink v-if="auth.isAdmin.value" to="/admin" class="button-link admin-link">
+          <AppIcon name="lock" /> Admin
+        </RouterLink>
+        <LimitsInfo v-if="auth.user.value" />
         <PeopleMenu />
         <UserMenu />
       </div>
@@ -40,6 +60,30 @@ const links = [{ to: '/', label: 'Map' }]
   display: grid;
   grid-template-rows: var(--topbar-h) minmax(0, 1fr);
   height: 100%;
+}
+
+.app-shell.acting {
+  grid-template-rows: auto var(--topbar-h) minmax(0, 1fr);
+}
+
+.acting-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-4);
+  background: #b91c1c;
+  color: #fff;
+  font-size: var(--text-sm);
+}
+
+.acting-bar span {
+  flex: 1;
+}
+
+.acting-bar button {
+  border-color: #fff;
+  background: transparent;
+  color: #fff;
 }
 
 .app-bar {

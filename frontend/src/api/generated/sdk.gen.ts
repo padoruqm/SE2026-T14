@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateAnnotationData, CreateAnnotationErrors, CreateAnnotationResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeleteAnnotationData, DeleteAnnotationErrors, DeleteAnnotationResponses, DeleteExportData, DeleteExportErrors, DeleteExportResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadArchiveData, DownloadArchiveErrors, DownloadArchiveResponses, DownloadExportData, DownloadExportErrors, DownloadExportResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, ExportAnnotationsData, ExportAnnotationsErrors, ExportAnnotationsResponses, ExportSiteData, ExportSiteErrors, ExportSiteResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetExportData, GetExportErrors, GetExportResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListAnnotationsData, ListAnnotationsErrors, ListAnnotationsResponses, ListExportsData, ListExportsErrors, ListExportsResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListPresenceData, ListPresenceErrors, ListPresenceResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, OrderProjectsData, OrderProjectsErrors, OrderProjectsResponses, PrepareExportViewData, PrepareExportViewErrors, PrepareExportViewResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, ReportPresenceData, ReportPresenceErrors, ReportPresenceResponses, SetProjectAppearanceData, SetProjectAppearanceErrors, SetProjectAppearanceResponses, UpdateAnnotationData, UpdateAnnotationErrors, UpdateAnnotationResponses, UpdateExportData, UpdateExportErrors, UpdateExportResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
+import type { AcquireProjectLockData, AcquireProjectLockErrors, AcquireProjectLockResponses, AuditLogData, AuditLogErrors, AuditLogResponses, BuildSiteData, BuildSiteErrors, BuildSiteResponses, ChangePasswordData, ChangePasswordErrors, ChangePasswordResponses, ConvertPointCloudData, ConvertPointCloudErrors, ConvertPointCloudResponses, CreateAccountData, CreateAccountErrors, CreateAccountResponses, CreateAnnotationData, CreateAnnotationErrors, CreateAnnotationResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateSiteData, CreateSiteErrors, CreateSiteResponses, CropPointCloudData, CropPointCloudErrors, CropPointCloudResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, DeleteAnnotationData, DeleteAnnotationErrors, DeleteAnnotationResponses, DeleteExportData, DeleteExportErrors, DeleteExportResponses, DeletePointCloudData, DeletePointCloudErrors, DeletePointCloudResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DeleteSiteData, DeleteSiteErrors, DeleteSiteResponses, DeleteTileData, DeleteTileErrors, DeleteTileResponses, DownloadArchiveData, DownloadArchiveErrors, DownloadArchiveResponses, DownloadExportData, DownloadExportErrors, DownloadExportResponses, DownloadPointCloudData, DownloadPointCloudErrors, DownloadPointCloudResponses, EndAccountSessionsData, EndAccountSessionsErrors, EndAccountSessionsResponses, EstimateSiteData, EstimateSiteErrors, EstimateSiteResponses, ExportAnnotationsData, ExportAnnotationsErrors, ExportAnnotationsResponses, ExportSiteData, ExportSiteErrors, ExportSiteResponses, GetCurrentUserData, GetCurrentUserErrors, GetCurrentUserResponses, GetExportData, GetExportErrors, GetExportResponses, GetFootprintsData, GetFootprintsErrors, GetFootprintsResponses, GetJobData, GetJobErrors, GetJobResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPointCloudData, GetPointCloudErrors, GetPointCloudResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSiteData, GetSiteErrors, GetSiteResponses, HeartbeatProjectLockData, HeartbeatProjectLockErrors, HeartbeatProjectLockResponses, InspectFilesData, InspectFilesErrors, InspectFilesResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListAnnotationsData, ListAnnotationsErrors, ListAnnotationsResponses, ListAssetsData, ListAssetsErrors, ListAssetsResponses, ListExportsData, ListExportsErrors, ListExportsResponses, ListPointCloudsData, ListPointCloudsErrors, ListPointCloudsResponses, ListPresenceData, ListPresenceErrors, ListPresenceResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListSitesData, ListSitesErrors, ListSitesResponses, ListTilesData, ListTilesErrors, ListTilesResponses, LoginData, LoginErrors, LoginResponses, LogoutData, LogoutErrors, LogoutResponses, OrderProjectsData, OrderProjectsErrors, OrderProjectsResponses, PrepareExportViewData, PrepareExportViewErrors, PrepareExportViewResponses, ReleaseProjectLockData, ReleaseProjectLockErrors, ReleaseProjectLockResponses, ReportPresenceData, ReportPresenceErrors, ReportPresenceResponses, ServerInfoData, ServerInfoErrors, ServerInfoResponses, SetProjectAppearanceData, SetProjectAppearanceErrors, SetProjectAppearanceResponses, StartActingAsData, StartActingAsErrors, StartActingAsResponses, StopActingAsData, StopActingAsErrors, StopActingAsResponses, UpdateAccountData, UpdateAccountErrors, UpdateAccountResponses, UpdateAnnotationData, UpdateAnnotationErrors, UpdateAnnotationResponses, UpdateExportData, UpdateExportErrors, UpdateExportResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UpdateSiteData, UpdateSiteErrors, UpdateSiteResponses, UploadPointCloudData, UploadPointCloudErrors, UploadPointCloudResponses, UploadTileData, UploadTileErrors, UploadTileResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -932,4 +932,157 @@ export const reportPresence = <ThrowOnError extends boolean = false>(options: Op
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * List Accounts
+ */
+export const listAccounts = <ThrowOnError extends boolean = false>(options?: Options<ListAccountsData, ThrowOnError>): RequestResult<ListAccountsResponses, ListAccountsErrors, ThrowOnError> => (options?.client ?? client).get<ListAccountsResponses, ListAccountsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/users',
+    ...options
+});
+
+/**
+ * Create Account
+ */
+export const createAccount = <ThrowOnError extends boolean = false>(options: Options<CreateAccountData, ThrowOnError>): RequestResult<CreateAccountResponses, CreateAccountErrors, ThrowOnError> => (options.client ?? client).post<CreateAccountResponses, CreateAccountErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/users',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Account
+ */
+export const deleteAccount = <ThrowOnError extends boolean = false>(options: Options<DeleteAccountData, ThrowOnError>): RequestResult<DeleteAccountResponses, DeleteAccountErrors, ThrowOnError> => (options.client ?? client).delete<DeleteAccountResponses, DeleteAccountErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/users/{user_id}',
+    ...options
+});
+
+/**
+ * Update Account
+ */
+export const updateAccount = <ThrowOnError extends boolean = false>(options: Options<UpdateAccountData, ThrowOnError>): RequestResult<UpdateAccountResponses, UpdateAccountErrors, ThrowOnError> => (options.client ?? client).patch<UpdateAccountResponses, UpdateAccountErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/users/{user_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * End Account Sessions
+ *
+ * Sign the account out everywhere (and release the project lock it holds).
+ */
+export const endAccountSessions = <ThrowOnError extends boolean = false>(options: Options<EndAccountSessionsData, ThrowOnError>): RequestResult<EndAccountSessionsResponses, EndAccountSessionsErrors, ThrowOnError> => (options.client ?? client).delete<EndAccountSessionsResponses, EndAccountSessionsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/users/{user_id}/sessions',
+    ...options
+});
+
+/**
+ * Stop Acting As
+ */
+export const stopActingAs = <ThrowOnError extends boolean = false>(options?: Options<StopActingAsData, ThrowOnError>): RequestResult<StopActingAsResponses, StopActingAsErrors, ThrowOnError> => (options?.client ?? client).delete<StopActingAsResponses, StopActingAsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/impersonate',
+    ...options
+});
+
+/**
+ * Start Acting As
+ *
+ * Act as another account in this session: its rights, every change logged as the admin
+ * acting as it.
+ */
+export const startActingAs = <ThrowOnError extends boolean = false>(options: Options<StartActingAsData, ThrowOnError>): RequestResult<StartActingAsResponses, StartActingAsErrors, ThrowOnError> => (options.client ?? client).post<StartActingAsResponses, StartActingAsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/impersonate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Server Info
+ */
+export const serverInfo = <ThrowOnError extends boolean = false>(options?: Options<ServerInfoData, ThrowOnError>): RequestResult<ServerInfoResponses, ServerInfoErrors, ThrowOnError> => (options?.client ?? client).get<ServerInfoResponses, ServerInfoErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/server',
+    ...options
+});
+
+/**
+ * Everything stored on the server, with sizes
+ *
+ * Admins only. Tiles, sites (their built data), exports (with their 3D
+ * views; orphans say so), point clouds and files nothing refers to any
+ * more (`status: unreferenced`), rows whose file is gone (`missing`), and
+ * the database. Sizes are counted in the object store when there is one.
+ *
+ */
+export const listAssets = <ThrowOnError extends boolean = false>(options?: Options<ListAssetsData, ThrowOnError>): RequestResult<ListAssetsResponses, ListAssetsErrors, ThrowOnError> => (options?.client ?? client).get<ListAssetsResponses, ListAssetsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/assets',
+    ...options
+});
+
+/**
+ * Audit Log
+ */
+export const auditLog = <ThrowOnError extends boolean = false>(options?: Options<AuditLogData, ThrowOnError>): RequestResult<AuditLogResponses, AuditLogErrors, ThrowOnError> => (options?.client ?? client).get<AuditLogResponses, AuditLogErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: 'pce_session',
+            type: 'apiKey'
+        }],
+    url: '/api/admin/audit',
+    ...options
 });

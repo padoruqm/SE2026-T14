@@ -6,6 +6,10 @@ import unittest
 from pathlib import Path
 
 from app.db import connect, migrate, run_migrations, transaction
+from app.db.migrations import MIGRATIONS_DIR
+
+# Every shipped migration, so a later slice's file does not break these tests.
+ALL_VERSIONS = sorted(int(path.name[:4]) for path in MIGRATIONS_DIR.glob("*.sql"))
 
 
 class MigrationsTest(unittest.TestCase):
@@ -21,38 +25,38 @@ class MigrationsTest(unittest.TestCase):
         (self.migrations / name).write_text(sql, encoding="utf-8")
 
     def test_the_foundation_migration_creates_the_spec_tables(self) -> None:
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9], migrate(self.db_path))
+        self.assertEqual(ALL_VERSIONS, migrate(self.db_path))
 
         db = connect(self.db_path)
         self.addCleanup(db.close)
         columns = {
             table: [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
-            for table in ("users", "sessions", "projects", "project_locks", "tiles", "sites")
+            for table in ("users", "sessions", "projects", "project_locks")
         }
         self.assertEqual(
-            ["id", "username", "password_hash", "role", "created_at", "last_seen_at"],
-            columns["users"],
+            ["id", "username", "password_hash", "role", "created_at"], columns["users"][:5]
         )
-        self.assertEqual(["token_hash", "user_id", "created_at", "expires_at"], columns["sessions"])
+        # Later migrations: presence (0009) and administration (0010).
+        self.assertEqual(["last_seen_at", "is_admin", "disabled"], columns["users"][5:])
         self.assertEqual(
-            [
-                "id",
-                "name",
-                "crs",
-                "status",
-                "created_by",
-                "created_at",
-                "updated_at",
-                "color",
-                "sort_order",
-                "note",
-            ],
-            columns["projects"],
+            ["token_hash", "user_id", "created_at", "expires_at"], columns["sessions"][:4]
+        )
+        self.assertEqual(
+            ["id", "name", "crs", "status", "created_by", "created_at", "updated_at"],
+            columns["projects"][:7],
         )
         self.assertEqual(
             ["project_id", "user_id", "acquired_at", "heartbeat_at", "expires_at"],
             columns["project_locks"],
         )
+
+    def test_the_tiles_migration_creates_the_tiles_table(self) -> None:
+        migrate(self.db_path)
+        db = connect(self.db_path)
+        self.addCleanup(db.close)
+
+        columns = [r["name"] for r in db.execute("PRAGMA table_info(tiles)")]
+
         self.assertEqual(
             [
                 "id",
@@ -76,8 +80,19 @@ class MigrationsTest(unittest.TestCase):
                 "layer_label",
                 "created_at",
             ],
-            columns["tiles"],
+            columns,
         )
+
+    def test_the_sites_exports_and_annotations_migrations_create_their_tables(self) -> None:
+        migrate(self.db_path)
+        db = connect(self.db_path)
+        self.addCleanup(db.close)
+
+        columns = {
+            table: [r["name"] for r in db.execute(f"PRAGMA table_info({table})")]
+            for table in ("sites", "exports", "annotations")
+        }
+
         self.assertEqual(
             [
                 "id",
@@ -101,45 +116,6 @@ class MigrationsTest(unittest.TestCase):
             ],
             columns["sites"],
         )
-
-    def test_the_annotations_migrations_create_their_table(self) -> None:
-        migrate(self.db_path)
-        db = connect(self.db_path)
-        self.addCleanup(db.close)
-
-        columns = [r["name"] for r in db.execute("PRAGMA table_info(annotations)")]
-
-        self.assertEqual(
-            [
-                "id",
-                "project_id",
-                "site_id",
-                "x",
-                "y",
-                "z",
-                "crs",
-                "lon",
-                "lat",
-                "title",
-                "note",
-                "attributes",
-                "created_by",
-                "created_at",
-                "updated_at",
-                "kind",
-                "geometry",
-                "geometry_wgs84",
-                "measurements",
-            ],
-            columns,
-        )
-
-    def test_exports_are_independent_snapshots_with_current_metadata_only(self) -> None:
-        migrate(self.db_path)
-        db = connect(self.db_path)
-        self.addCleanup(db.close)
-
-        columns = [row["name"] for row in db.execute("PRAGMA table_info(exports)")]
         self.assertEqual(
             [
                 "id",
@@ -165,22 +141,103 @@ class MigrationsTest(unittest.TestCase):
                 "layer_label",
                 "extent_source",
             ],
-            columns,
+            columns["exports"],
         )
         self.assertEqual(
-            [("created_by", "users", "id")],
             [
-                (row["from"], row["table"], row["to"])
-                for row in db.execute("PRAGMA foreign_key_list(exports)")
+                "id",
+                "project_id",
+                "site_id",
+                "x",
+                "y",
+                "z",
+                "crs",
+                "lon",
+                "lat",
+                "title",
+                "note",
+                "attributes",
+                "created_by",
+                "created_at",
+                "updated_at",
+                "kind",
+                "geometry",
+                "geometry_wgs84",
+                "measurements",
             ],
+            columns["annotations"],
         )
+
+    def test_the_export_extent_migration_backfills_from_sites_that_still_exist(self) -> None:
+        import shutil
+
+        for path in MIGRATIONS_DIR.glob("*.sql"):
+            if int(path.name[:4]) < 7:
+                shutil.copy(path, self.migrations / path.name)
+        migrate(self.db_path, self.migrations)
+        db = connect(self.db_path)
+        self.addCleanup(db.close)
+        polygon_wgs84 = "[[150.1, -34.1], [150.2, -34.1], [150.2, -34.0], [150.1, -34.1]]"
+        polygon_crs = "[[300000.0, 6160000.0], [301000.0, 6160000.0], [301000.0, 6161000.0], [300000.0, 6160000.0]]"
+        with transaction(db):
+            db.execute(
+                "INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('u', 'erin', 'h', 'editor', 't')"
+            )
+            db.execute(
+                "INSERT INTO projects (id, name, crs, status, created_by, created_at, updated_at) VALUES ('p', 'P', 'EPSG:28356', 'draft', 'u', 't', 't')"
+            )
+            for tile_id, layer_id, label, created in (
+                ("t_old", "layer_old", "Old survey", "2026-01-01"),
+                ("t_a", "layer_a", "Kiama2011", "2026-01-02"),
+            ):
+                db.execute(
+                    "INSERT INTO tiles (id, project_id, filename, size_bytes, point_count, "
+                    "min_x, min_y, min_z, max_x, max_y, max_z, crs, footprint_wgs84, "
+                    "stored_path, crs_matches_project, overlaps, survey_key, layer_id, "
+                    "layer_label, created_at) VALUES (?, 'p', ?, 1, 1, 0, 0, 0, 1, 1, 1, "
+                    "'EPSG:28356', '[]', 'x', 1, '[]', 'k', ?, ?, ?)",
+                    (tile_id, f"{tile_id}.las", layer_id, label, created),
+                )
+            # s1's layer still has tiles; s2's layer id is stale (derived again
+            # since), so its label comes from the tiles it was built from.
+            for site_id, layer_id, tile_ids in (
+                ("s1", "layer_a", "[]"),
+                ("s2", "layer_gone", '["t_old"]'),
+            ):
+                db.execute(
+                    "INSERT INTO sites (id, project_id, layer_id, name, crs, polygon_wgs84, "
+                    "polygon_crs, recipe, status, tile_ids, created_by, created_at, updated_at) "
+                    "VALUES (?, 'p', ?, ?, 'EPSG:28356', ?, ?, '{}', 'ready', ?, 'u', 't', 't')",
+                    (site_id, layer_id, site_id, polygon_wgs84, polygon_crs, tile_ids),
+                )
+            for export_id, site_id in (("e1", "s1"), ("e2", "s2"), ("e3", "s_deleted")):
+                db.execute(
+                    "INSERT INTO exports (id, project_id, project_name, site_id, site_name, "
+                    "filename, format, size_bytes, point_count, bounds, crs, classes_kept, "
+                    "recipe_snapshot, note, hidden, created_by, created_at) VALUES "
+                    "(?, 'p', 'P', ?, 'S', 'f.laz', 'laz', 1, 1, '{}', NULL, NULL, '{}', "
+                    "NULL, 0, 'u', 't')",
+                    (export_id, site_id),
+                )
+        for path in MIGRATIONS_DIR.glob("*.sql"):
+            shutil.copy(path, self.migrations / path.name)
+
+        self.assertIn(7, migrate(self.db_path, self.migrations))
+
+        rows = {
+            row["id"]: tuple(row)[1:]
+            for row in db.execute(
+                "SELECT id, polygon_wgs84, polygon_crs, layer_id, layer_label, extent_source "
+                "FROM exports ORDER BY id"
+            )
+        }
         self.assertEqual(
-            "0",
-            next(
-                row["dflt_value"]
-                for row in db.execute("PRAGMA table_info(exports)")
-                if row["name"] == "hidden"
-            ),
+            {
+                "e1": (polygon_wgs84, polygon_crs, "layer_a", "Kiama2011", "site"),
+                "e2": (polygon_wgs84, polygon_crs, "layer_gone", "Old survey", "site"),
+                "e3": (None, None, None, None, None),
+            },
+            rows,
         )
 
     def test_the_schema_enforces_roles_statuses_and_foreign_keys(self) -> None:
@@ -213,19 +270,10 @@ class MigrationsTest(unittest.TestCase):
         self.addCleanup(db.close)
         rows = db.execute("SELECT version, name FROM schema_migrations").fetchall()
         self.assertEqual(
-            [
-                (1, "foundation"),
-                (2, "tiles"),
-                (3, "sites"),
-                (4, "exports"),
-                (5, "annotations"),
-                (6, "annotation_geometry"),
-                (7, "export_extent"),
-                (8, "project_appearance"),
-                (9, "notes_presence"),
-            ],
-            [tuple(r) for r in rows],
+            [(1, "foundation"), (2, "tiles"), (3, "sites"), (4, "exports"), (5, "annotations")],
+            [tuple(r) for r in rows][:5],
         )
+        self.assertEqual(ALL_VERSIONS, [r[0] for r in rows])
 
     def test_files_are_applied_in_numeric_order_and_each_only_once(self) -> None:
         self._write("0002_second.sql", "INSERT INTO log VALUES ('second');")

@@ -22,9 +22,11 @@ const page = (name: string) => ({
 })
 vi.mock('@/features/home/MapHome.vue', () => page('map'))
 vi.mock('@/features/editor/EditorPage.vue', () => page('3d'))
+vi.mock('@/features/admin/AdminPage.vue', () => page('admin'))
 
-const EDITOR = { id: 'usr_1', username: 'erin', role: 'editor' }
-const VIEWER = { id: 'usr_2', username: 'vic', role: 'viewer' }
+const EDITOR = { id: 'usr_1', username: 'erin', role: 'editor', impersonator: null }
+const VIEWER = { id: 'usr_2', username: 'vic', role: 'viewer', impersonator: null }
+const ADMIN = { id: 'usr_3', username: 'ada', role: 'admin', impersonator: null }
 type TestUser = typeof EDITOR
 
 function pathOf(input: RequestInfo | URL): string {
@@ -137,6 +139,27 @@ describe('app routing', () => {
     const { wrapper } = await mountAt('/')
 
     expect(wrapper.get('header').text()).toContain('viewer')
+  })
+
+  it('links admins to the admin page', async () => {
+    stubApi(ADMIN)
+    const { router, wrapper } = await mountAt('/')
+
+    const link = wrapper.get('a.admin-link')
+    expect(link.attributes('href')).toBe('/admin')
+    await router.push('/admin')
+    await flushPromises()
+    expect(wrapper.find('[data-page="admin"]').exists()).toBe(true)
+  })
+
+  it('shows the red bar while an admin acts as someone', async () => {
+    stubApi({ ...VIEWER, impersonator: { username: 'ada' } } as unknown as TestUser)
+    const { wrapper } = await mountAt('/')
+
+    const bar = wrapper.get('.acting-bar')
+    expect(bar.text()).toContain('ada')
+    expect(bar.text()).toContain('vic')
+    expect(bar.text()).toContain('Stop acting')
   })
 })
 

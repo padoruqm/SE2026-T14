@@ -60,7 +60,8 @@ class AuthApiTest(unittest.TestCase):
         self.addCleanup(db.close)
         hashes = [r[0] for r in db.execute("SELECT password_hash FROM users")]
 
-        self.assertEqual(3, len(hashes))
+        # The three seeded accounts and the first admin, made on the first start.
+        self.assertEqual(4, len(hashes))
         for stored in hashes:
             self.assertTrue(stored.startswith("$argon2"))
             self.assertNotIn("-pw", stored)
@@ -204,7 +205,10 @@ class SeededUsersTest(unittest.TestCase):
     def test_users_are_seeded_with_their_roles(self) -> None:
         build_secured_app(self.root)
 
-        self.assertEqual({"alice": "editor", "bob": "editor", "vera": "viewer"}, self._users())
+        self.assertEqual(
+            {"alice": "editor", "bob": "editor", "vera": "viewer", "admin": "editor"},
+            self._users(),
+        )
 
     def test_restarting_does_not_duplicate_or_reset_users(self) -> None:
         build_secured_app(self.root)
@@ -218,7 +222,7 @@ class SeededUsersTest(unittest.TestCase):
         self.addCleanup(db.close)
         after = db.execute("SELECT id, password_hash FROM users WHERE username='alice'").fetchone()
         self.assertEqual(tuple(before), tuple(after))
-        self.assertEqual(3, db.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+        self.assertEqual(4, db.execute("SELECT COUNT(*) FROM users").fetchone()[0])
 
     def test_a_new_user_is_added_on_the_next_start(self) -> None:
         build_secured_app(self.root)

@@ -98,9 +98,13 @@ def dev_user(connection: sqlite3.Connection) -> User:
 
 def authenticate(connection: sqlite3.Connection, username: str, password: str) -> User | None:
     row = connection.execute(
-        "SELECT id, username, role, password_hash FROM users WHERE username = ?",
+        "SELECT id, username, role, is_admin, disabled, password_hash FROM users "
+        "WHERE username = ?",
         (username,),
     ).fetchone()
+    if row is not None and row["disabled"]:
+        _hasher.verify(password, _DUMMY_HASH)
+        return None
     stored = row["password_hash"] if row else _DUMMY_HASH
     if stored == _NO_PASSWORD:
         stored = _DUMMY_HASH
@@ -132,13 +136,51 @@ def create_session(
 
 def user_for_session(connection: sqlite3.Connection, token: str, now: datetime) -> User | None:
     row = connection.execute(
-        "SELECT u.id, u.username, u.role, s.expires_at "
+        "SELECT u.id, u.username, u.role, u.is_admin, u.disabled, s.expires_at, s.acting_as "
         "FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
         (_hash_token(token),),
     ).fetchone()
-    if row is None or from_iso(row["expires_at"]) <= now:
+    if row is None or from_iso(row["expires_at"]) <= now or row["disabled"]:
         return None
-    return _user(row)
+    user = _user(row)
+    if row["acting_as"] and user.is_admin:
+        target = connection.execute(
+            "SELECT id, username, role, is_admin FROM users WHERE id = ? AND disabled = 0",
+            (row["acting_as"],),
+        ).fetchone()
+        if target is not None:
+            acted = _user(target)
+            # The acted user's rights, never more (an admin acted as is treated as an editor).
+            return User(acted.id, acted.username, acted.role, False, impersonator=user)
+    return user
+
+
+def set_acting_as(connection: sqlite3.Connection, token: str, user_id: str | None) -> None:
+    """Start (a user id) or stop (None) acting as someone else in this session."""
+    with transaction(connection):
+        connection.execute(
+            "UPDATE sessions SET acting_as = ? WHERE token_hash = ?",
+            (user_id, _hash_token(token)),
+        )
+
+
+def ensure_admin(connection: sqlite3.Connection, password: str, now: datetime) -> None:
+    """The first start makes an account `admin`; nothing happens once an admin exists."""
+    if connection.execute("SELECT 1 FROM users WHERE is_admin = 1").fetchone():
+        return
+    existing = connection.execute("SELECT id FROM users WHERE username = 'admin'").fetchone()
+    with transaction(connection):
+        if existing:
+            connection.execute(
+                "UPDATE users SET is_admin = 1, role = 'editor', disabled = 0 WHERE id = ?",
+                (existing["id"],),
+            )
+        else:
+            connection.execute(
+                "INSERT INTO users (id, username, password_hash, role, created_at, is_admin) "
+                "VALUES (?, 'admin', ?, 'editor', ?, 1)",
+                (f"usr_{uuid4().hex}", _hasher.hash(password), to_iso(now)),
+            )
 
 
 def hash_password(password: str) -> str:

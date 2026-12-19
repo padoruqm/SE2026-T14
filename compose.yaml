@@ -28,6 +28,8 @@ services:
       FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.30.255.10}
       # Demo accounts only: name:role:password,...
       APP_USERS: ${APP_USERS:-editor:editor:editor-demo,viewer:viewer:viewer-demo}
+      # The first admin account `admin`, made on the first start only (tailnet use).
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-admin}
     networks:
       - proxy
       - storage

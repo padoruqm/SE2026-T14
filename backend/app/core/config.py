@@ -51,6 +51,8 @@ class Settings:
     session_ttl_seconds: int = 43200
     lock_ttl_seconds: int = 600
     db_path: Path | None = None
+    # The password of the first admin account, made on the first start (tailnet use only).
+    admin_password: str = "admin"
     storage: str = "local"
     s3_endpoint: str | None = None
     s3_bucket: str = "pce"
@@ -80,6 +82,7 @@ class Settings:
             session_ttl_seconds=int(os.getenv("APP_SESSION_TTL_SECONDS") or 43200),
             lock_ttl_seconds=int(os.getenv("APP_LOCK_TTL_SECONDS") or 600),
             db_path=Path(os.environ["APP_DB_PATH"]) if os.getenv("APP_DB_PATH") else None,
+            admin_password=os.getenv("APP_ADMIN_PASSWORD") or "admin",
             storage=(os.getenv("APP_STORAGE") or "local").strip().lower(),
             s3_endpoint=os.getenv("APP_S3_ENDPOINT") or None,
             s3_bucket=os.getenv("APP_S3_BUCKET") or "pce",
