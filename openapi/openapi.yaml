@@ -9,7 +9,8 @@ info:
 
     Every route except `GET /health` and `POST /api/auth/login` needs the
     `pce_session` cookie (401 `UNAUTHENTICATED` without it). Routes that change
-    data need the `editor` role (403 `FORBIDDEN` for a viewer).
+    data need the `editor` role (403 `FORBIDDEN` for a viewer); `/api/admin/*`
+    needs the admin account.
 servers:
   - url: http://127.0.0.1:8000
     description: Local backend
@@ -260,9 +261,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/Limits"
               example:
-                maxUploadBytes: 104857600
+                maxUploadBytes: 536870912
+                siteWarnPoints: 50000000
+                siteMaxPoints: 150000000
                 jobTimeoutSeconds: 600
                 jobWorkers: 1
+                minFreeBytes: 5368709120
+                diskFreeBytes: 380000000000
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "500":
@@ -1827,6 +1832,283 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
       security:
       - cookieAuth: []
+  /api/admin/users:
+    get:
+      summary: List Accounts
+      operationId: listAccounts
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Account'
+                type: array
+                title: Response List Accounts Api Admin Users Get
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+    post:
+      summary: Create Account
+      operationId: createAccount
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+  /api/admin/users/{user_id}:
+    patch:
+      summary: Update Account
+      operationId: updateAccount
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    delete:
+      summary: Delete Account
+      operationId: deleteAccount
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /api/admin/users/{user_id}/sessions:
+    delete:
+      summary: End Account Sessions
+      description: Sign the account out everywhere (and release the project lock it holds).
+      operationId: endAccountSessions
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /api/admin/impersonate:
+    post:
+      summary: Start Acting As
+      description: 'Act as another account in this session: its rights, every change logged as the admin
+
+        acting as it.'
+      operationId: startActingAs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActAs'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+    delete:
+      summary: Stop Acting As
+      operationId: stopActingAs
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+  /api/admin/server:
+    get:
+      summary: Server Info
+      operationId: serverInfo
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerInfo'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+  /api/admin/assets:
+    get:
+      tags: [admin]
+      operationId: listAssets
+      summary: Everything stored on the server, with sizes
+      description: |
+        Admins only. Tiles, sites (their built data), exports (with their 3D
+        views; orphans say so), point clouds and files nothing refers to any
+        more (`status: unreferenced`), rows whose file is gone (`missing`), and
+        the database. Sizes are counted in the object store when there is one.
+      responses:
+        "200":
+          description: The assets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [kind, id, name, projectId, projectName, sizeBytes, files, status, detail, createdBy, createdAt, link]
+                  properties:
+                    kind: { type: string, enum: [tile, site, export, point cloud, other] }
+                    id: { type: string }
+                    name: { type: string }
+                    projectId: { type: [string, "null"] }
+                    projectName: { type: [string, "null"] }
+                    sizeBytes: { type: integer }
+                    files: { type: integer }
+                    status: { type: [string, "null"] }
+                    detail: { type: [string, "null"] }
+                    createdBy: { type: [string, "null"] }
+                    createdAt: { type: [string, "null"] }
+                    link: { type: [string, "null"] }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/admin/audit:
+    get:
+      summary: Audit Log
+      operationId: auditLog
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Actor or acted user
+          title: User
+        description: Actor or acted user
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Text in the action or the target name
+          title: Q
+        description: Text in the action or the target name
+      - name: failed
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Failed
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 200
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEntry'
+                title: Response Audit Log Api Admin Audit Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
 components:
   securitySchemes:
     cookieAuth:
@@ -1891,7 +2173,11 @@ components:
 
     Role:
       type: string
-      enum: [editor, viewer]
+      description: |
+        An admin has every editor right and manages accounts. There is one
+        admin account (`admin`): no other account can be made or turned admin,
+        and it cannot be demoted, disabled or deleted.
+      enum: [admin, editor, viewer]
 
     User:
       type: object
@@ -1917,17 +2203,29 @@ components:
 
     Limits:
       type: object
-      required: [maxUploadBytes, jobTimeoutSeconds, jobWorkers]
+      required: [maxUploadBytes, siteWarnPoints, siteMaxPoints, jobTimeoutSeconds, jobWorkers, minFreeBytes, diskFreeBytes]
       properties:
         maxUploadBytes:
           type: integer
           minimum: 0
+        siteWarnPoints:
+          type: integer
+          description: Above this estimate a build is slow (a warning)
+        siteMaxPoints:
+          type: integer
+          description: Above this estimate Build is refused (409)
         jobTimeoutSeconds:
           type: number
           description: Each processing step (PDAL, 3D conversion) stops after this
         jobWorkers:
           type: integer
           description: Builds, exports and 3D views running at once; the rest queue
+        minFreeBytes:
+          type: integer
+          description: Disk kept free; uploads and jobs are refused (409) below it
+        diskFreeBytes:
+          type: integer
+          description: Free disk on the server now
 
     PasswordChange:
       properties:
@@ -3659,6 +3957,310 @@ components:
       - areaKm2
       - isDefault
       title: InspectedLayerResponse
+    ServerInfo:
+      properties:
+        cpuCount:
+          type: integer
+          title: Cpucount
+        load:
+          items:
+            type: number
+          type: array
+          title: Load
+          description: Load average over 1, 5 and 15 minutes
+        memoryTotalBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Memorytotalbytes
+        memoryAvailableBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Memoryavailablebytes
+        processMemoryBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Processmemorybytes
+        uptimeSeconds:
+          type: number
+          title: Uptimeseconds
+        disk:
+          $ref: '#/components/schemas/Disk'
+        storage:
+          items:
+            $ref: '#/components/schemas/StorageUse'
+          type: array
+          title: Storage
+          description: Space taken per project, and the rest
+        jobs:
+          items:
+            $ref: '#/components/schemas/JobInfo'
+          type: array
+          title: Jobs
+      type: object
+      required:
+      - cpuCount
+      - load
+      - memoryTotalBytes
+      - memoryAvailableBytes
+      - processMemoryBytes
+      - uptimeSeconds
+      - disk
+      - storage
+      - jobs
+      title: ServerInfo
+    JobInfo:
+      properties:
+        id:
+          type: string
+          title: Id
+        type:
+          type: string
+          title: Type
+        target:
+          type: string
+          title: Target
+        state:
+          type: string
+          title: State
+        progress:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Progress
+      type: object
+      required:
+      - id
+      - type
+      - target
+      - state
+      - progress
+      title: JobInfo
+    StorageUse:
+      properties:
+        name:
+          type: string
+          title: Name
+        projectId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectid
+        bytes:
+          type: integer
+          title: Bytes
+      type: object
+      required:
+      - name
+      - projectId
+      - bytes
+      title: StorageUse
+    Disk:
+      properties:
+        totalBytes:
+          type: integer
+          title: Totalbytes
+        usedBytes:
+          type: integer
+          title: Usedbytes
+        freeBytes:
+          type: integer
+          title: Freebytes
+      type: object
+      required:
+      - totalBytes
+      - usedBytes
+      - freeBytes
+      title: Disk
+    Account:
+      properties:
+        id:
+          type: string
+          title: Id
+        username:
+          type: string
+          title: Username
+        role:
+          type: string
+          enum:
+          - admin
+          - editor
+          - viewer
+          title: Role
+        disabled:
+          type: boolean
+          title: Disabled
+        createdAt:
+          type: string
+          title: Createdat
+        lastSeenAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastseenat
+        online:
+          type: boolean
+          title: Online
+        sessions:
+          type: integer
+          title: Sessions
+        editing:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Editing
+          description: The project whose lock the account holds
+        contributions:
+          type: integer
+          title: Contributions
+          description: Projects, sites, exports and annotations made
+      type: object
+      required:
+      - id
+      - username
+      - role
+      - disabled
+      - createdAt
+      - lastSeenAt
+      - online
+      - sessions
+      - editing
+      - contributions
+      title: Account
+    ActAs:
+      properties:
+        username:
+          type: string
+          title: Username
+      additionalProperties: false
+      type: object
+      required:
+      - username
+      title: ActAs
+    AccountCreate:
+      properties:
+        username:
+          type: string
+          maxLength: 40
+          minLength: 1
+          pattern: ^[A-Za-z0-9_.-]+$
+          title: Username
+        role:
+          type: string
+          enum:
+          - admin
+          - editor
+          - viewer
+          title: Role
+        password:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Password
+      additionalProperties: false
+      type: object
+      required:
+      - username
+      - role
+      - password
+      title: AccountCreate
+    AuditEntry:
+      properties:
+        id:
+          type: integer
+          title: Id
+        at:
+          type: string
+          title: At
+        actor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actor
+        actingAs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actingas
+        action:
+          type: string
+          title: Action
+        targetType:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Targettype
+        targetId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Targetid
+        targetName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Targetname
+        projectId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectid
+        projectName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectname
+          description: The project the target is in (its last known name once deleted)
+        status:
+          type: integer
+          title: Status
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+      type: object
+      required:
+      - id
+      - at
+      - actor
+      - actingAs
+      - action
+      - targetType
+      - targetId
+      - targetName
+      - projectId
+      - status
+      - detail
+      title: AuditEntry
+    AccountUpdate:
+      properties:
+        role:
+          anyOf:
+          - type: string
+            enum:
+            - admin
+            - editor
+            - viewer
+          - type: 'null'
+          title: Role
+        disabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Disabled
+        password:
+          anyOf:
+          - type: string
+            maxLength: 200
+            minLength: 1
+          - type: 'null'
+          title: Password
+      additionalProperties: false
+      type: object
+      title: AccountUpdate
 
   headers:
     RequestId:

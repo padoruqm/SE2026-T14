@@ -9,7 +9,13 @@ export type LoginRequest = {
     password: string;
 };
 
-export type Role = 'editor' | 'viewer';
+/**
+ * An admin has every editor right and manages accounts. There is one
+ * admin account (`admin`): no other account can be made or turned admin,
+ * and it cannot be demoted, disabled or deleted.
+ *
+ */
+export type Role = 'admin' | 'editor' | 'viewer';
 
 export type User = {
     id: string;
@@ -30,6 +36,14 @@ export type Session = {
 export type Limits = {
     maxUploadBytes: number;
     /**
+     * Above this estimate a build is slow (a warning)
+     */
+    siteWarnPoints: number;
+    /**
+     * Above this estimate Build is refused (409)
+     */
+    siteMaxPoints: number;
+    /**
      * Each processing step (PDAL, 3D conversion) stops after this
      */
     jobTimeoutSeconds: number;
@@ -37,6 +51,14 @@ export type Limits = {
      * Builds, exports and 3D views running at once; the rest queue
      */
     jobWorkers: number;
+    /**
+     * Disk kept free; uploads and jobs are refused (409) below it
+     */
+    minFreeBytes: number;
+    /**
+     * Free disk on the server now
+     */
+    diskFreeBytes: number;
 };
 
 /**
@@ -1378,6 +1400,263 @@ export type InspectedLayerResponse = {
      * Isdefault
      */
     isDefault: boolean;
+};
+
+/**
+ * ServerInfo
+ */
+export type ServerInfo = {
+    /**
+     * Cpucount
+     */
+    cpuCount: number;
+    /**
+     * Load
+     *
+     * Load average over 1, 5 and 15 minutes
+     */
+    load: Array<number>;
+    /**
+     * Memorytotalbytes
+     */
+    memoryTotalBytes: number | null;
+    /**
+     * Memoryavailablebytes
+     */
+    memoryAvailableBytes: number | null;
+    /**
+     * Processmemorybytes
+     */
+    processMemoryBytes: number | null;
+    /**
+     * Uptimeseconds
+     */
+    uptimeSeconds: number;
+    disk: Disk;
+    /**
+     * Storage
+     *
+     * Space taken per project, and the rest
+     */
+    storage: Array<StorageUse>;
+    /**
+     * Jobs
+     */
+    jobs: Array<JobInfo>;
+};
+
+/**
+ * JobInfo
+ */
+export type JobInfo = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Type
+     */
+    type: string;
+    /**
+     * Target
+     */
+    target: string;
+    /**
+     * State
+     */
+    state: string;
+    /**
+     * Progress
+     */
+    progress: number | null;
+};
+
+/**
+ * StorageUse
+ */
+export type StorageUse = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Projectid
+     */
+    projectId: string | null;
+    /**
+     * Bytes
+     */
+    bytes: number;
+};
+
+/**
+ * Disk
+ */
+export type Disk = {
+    /**
+     * Totalbytes
+     */
+    totalBytes: number;
+    /**
+     * Usedbytes
+     */
+    usedBytes: number;
+    /**
+     * Freebytes
+     */
+    freeBytes: number;
+};
+
+/**
+ * Account
+ */
+export type Account = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Username
+     */
+    username: string;
+    /**
+     * Role
+     */
+    role: 'admin' | 'editor' | 'viewer';
+    /**
+     * Disabled
+     */
+    disabled: boolean;
+    /**
+     * Createdat
+     */
+    createdAt: string;
+    /**
+     * Lastseenat
+     */
+    lastSeenAt: string | null;
+    /**
+     * Online
+     */
+    online: boolean;
+    /**
+     * Sessions
+     */
+    sessions: number;
+    /**
+     * Editing
+     *
+     * The project whose lock the account holds
+     */
+    editing: string | null;
+    /**
+     * Contributions
+     *
+     * Projects, sites, exports and annotations made
+     */
+    contributions: number;
+};
+
+/**
+ * ActAs
+ */
+export type ActAs = {
+    /**
+     * Username
+     */
+    username: string;
+};
+
+/**
+ * AccountCreate
+ */
+export type AccountCreate = {
+    /**
+     * Username
+     */
+    username: string;
+    /**
+     * Role
+     */
+    role: 'admin' | 'editor' | 'viewer';
+    /**
+     * Password
+     */
+    password: string;
+};
+
+/**
+ * AuditEntry
+ */
+export type AuditEntry = {
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * At
+     */
+    at: string;
+    /**
+     * Actor
+     */
+    actor: string | null;
+    /**
+     * Actingas
+     */
+    actingAs: string | null;
+    /**
+     * Action
+     */
+    action: string;
+    /**
+     * Targettype
+     */
+    targetType: string | null;
+    /**
+     * Targetid
+     */
+    targetId: string | null;
+    /**
+     * Targetname
+     */
+    targetName: string | null;
+    /**
+     * Projectid
+     */
+    projectId: string | null;
+    /**
+     * Projectname
+     *
+     * The project the target is in (its last known name once deleted)
+     */
+    projectName?: string | null;
+    /**
+     * Status
+     */
+    status: number;
+    /**
+     * Detail
+     */
+    detail: string | null;
+};
+
+/**
+ * AccountUpdate
+ */
+export type AccountUpdate = {
+    /**
+     * Role
+     */
+    role?: 'admin' | 'editor' | 'viewer' | null;
+    /**
+     * Disabled
+     */
+    disabled?: boolean | null;
+    /**
+     * Password
+     */
+    password?: string | null;
 };
 
 /**
@@ -3542,3 +3821,334 @@ export type ReportPresenceResponses = {
 };
 
 export type ReportPresenceResponse = ReportPresenceResponses[keyof ReportPresenceResponses];
+
+export type ListAccountsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/users';
+};
+
+export type ListAccountsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+};
+
+export type ListAccountsError = ListAccountsErrors[keyof ListAccountsErrors];
+
+export type ListAccountsResponses = {
+    /**
+     * Response List Accounts Api Admin Users Get
+     *
+     * Successful Response
+     */
+    200: Array<Account>;
+};
+
+export type ListAccountsResponse = ListAccountsResponses[keyof ListAccountsResponses];
+
+export type CreateAccountData = {
+    body: AccountCreate;
+    path?: never;
+    query?: never;
+    url: '/api/admin/users';
+};
+
+export type CreateAccountErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type CreateAccountError = CreateAccountErrors[keyof CreateAccountErrors];
+
+export type CreateAccountResponses = {
+    /**
+     * Successful Response
+     */
+    201: Account;
+};
+
+export type CreateAccountResponse = CreateAccountResponses[keyof CreateAccountResponses];
+
+export type DeleteAccountData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/admin/users/{user_id}';
+};
+
+export type DeleteAccountErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type DeleteAccountError = DeleteAccountErrors[keyof DeleteAccountErrors];
+
+export type DeleteAccountResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteAccountResponse = DeleteAccountResponses[keyof DeleteAccountResponses];
+
+export type UpdateAccountData = {
+    body: AccountUpdate;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/admin/users/{user_id}';
+};
+
+export type UpdateAccountErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type UpdateAccountError = UpdateAccountErrors[keyof UpdateAccountErrors];
+
+export type UpdateAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: Account;
+};
+
+export type UpdateAccountResponse = UpdateAccountResponses[keyof UpdateAccountResponses];
+
+export type EndAccountSessionsData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/admin/users/{user_id}/sessions';
+};
+
+export type EndAccountSessionsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type EndAccountSessionsError = EndAccountSessionsErrors[keyof EndAccountSessionsErrors];
+
+export type EndAccountSessionsResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type EndAccountSessionsResponse = EndAccountSessionsResponses[keyof EndAccountSessionsResponses];
+
+export type StopActingAsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/impersonate';
+};
+
+export type StopActingAsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+};
+
+export type StopActingAsError = StopActingAsErrors[keyof StopActingAsErrors];
+
+export type StopActingAsResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type StopActingAsResponse = StopActingAsResponses[keyof StopActingAsResponses];
+
+export type StartActingAsData = {
+    body: ActAs;
+    path?: never;
+    query?: never;
+    url: '/api/admin/impersonate';
+};
+
+export type StartActingAsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type StartActingAsError = StartActingAsErrors[keyof StartActingAsErrors];
+
+export type StartActingAsResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type StartActingAsResponse = StartActingAsResponses[keyof StartActingAsResponses];
+
+export type ServerInfoData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/server';
+};
+
+export type ServerInfoErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+};
+
+export type ServerInfoError = ServerInfoErrors[keyof ServerInfoErrors];
+
+export type ServerInfoResponses = {
+    /**
+     * Successful Response
+     */
+    200: ServerInfo;
+};
+
+export type ServerInfoResponse = ServerInfoResponses[keyof ServerInfoResponses];
+
+export type ListAssetsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/admin/assets';
+};
+
+export type ListAssetsErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * The route changes data and the user is a viewer
+     */
+    403: ErrorResponse;
+};
+
+export type ListAssetsError = ListAssetsErrors[keyof ListAssetsErrors];
+
+export type ListAssetsResponses = {
+    /**
+     * The assets
+     */
+    200: Array<{
+        kind: 'tile' | 'site' | 'export' | 'point cloud' | 'other';
+        id: string;
+        name: string;
+        projectId: string | null;
+        projectName: string | null;
+        sizeBytes: number;
+        files: number;
+        status: string | null;
+        detail: string | null;
+        createdBy: string | null;
+        createdAt: string | null;
+        link: string | null;
+    }>;
+};
+
+export type ListAssetsResponse = ListAssetsResponses[keyof ListAssetsResponses];
+
+export type AuditLogData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * User
+         *
+         * Actor or acted user
+         */
+        user?: string | null;
+        /**
+         * Q
+         *
+         * Text in the action or the target name
+         */
+        q?: string | null;
+        /**
+         * Failed
+         */
+        failed?: boolean;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/admin/audit';
+};
+
+export type AuditLogErrors = {
+    /**
+     * No valid session cookie
+     */
+    401: ErrorResponse;
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type AuditLogError = AuditLogErrors[keyof AuditLogErrors];
+
+export type AuditLogResponses = {
+    /**
+     * Response Audit Log Api Admin Audit Get
+     *
+     * Successful Response
+     */
+    200: Array<AuditEntry>;
+};
+
+export type AuditLogResponse = AuditLogResponses[keyof AuditLogResponses];
