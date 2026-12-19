@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 
+from auth_fixtures import anonymous
 from site_fixtures import SiteApiCase
 
 
@@ -43,3 +44,26 @@ class NotesAndAppearanceTest(SiteApiCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AuditNamesTest(SiteApiCase):
+    def test_the_log_names_what_was_done_to_what_and_where(self) -> None:
+        site = self.new_site("Harbour")
+        self.assertEqual("succeeded", self.build(site["id"])["state"])
+        job = self.export(site["id"], "laz")
+        export = self.vera.get(f"/api/exports/{job['resultId']}").json()
+        self.alice.patch(f"/api/exports/{export['id']}", json={"hidden": True})
+
+        admin = anonymous(self, self.app)
+        admin.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+        log = {
+            (e["action"], e["targetName"], e["projectName"])
+            for e in admin.get("/api/admin/audit").json()
+        }
+        project = self.project_name
+        self.assertIn(("upload tile", "Grid_0001.las", project), log)
+        self.assertIn(("create site", "Harbour", project), log)
+        self.assertIn(("build site", "Harbour", project), log)
+        self.assertIn(("export site", "Harbour", project), log)
+        self.assertIn(("hide export", export["filename"], project), log)
+        self.assertIn(("take the lock of project", project, project), log)

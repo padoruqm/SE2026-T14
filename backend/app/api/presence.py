@@ -107,7 +107,7 @@ def list_presence(
         )
     people: list[Person] = []
     for row in db.execute(
-        "SELECT id, username, role, last_seen_at FROM users WHERE password_hash != '!' "
+        "SELECT id, username, role, is_admin, last_seen_at FROM users WHERE password_hash != '!' "
         "ORDER BY username"
     ):
         seen = row["last_seen_at"]
@@ -127,7 +127,7 @@ def list_presence(
         people.append(
             Person(
                 username=row["username"],
-                role=row["role"],
+                role="admin" if row["is_admin"] else row["role"],
                 online=online,
                 lastSeenAt=seen,
                 place=place,

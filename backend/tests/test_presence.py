@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from auth_fixtures import FakeClock, build_secured_app, signed_in
+from auth_fixtures import FakeClock, anonymous, build_secured_app, signed_in
 
 
 class PresenceTest(unittest.TestCase):
@@ -44,6 +44,16 @@ class PresenceTest(unittest.TestCase):
         self.clock.advance(66)
         self.assertFalse(self._person("alice")["online"])
         self.assertIsNone(self._person("alice")["place"])
+
+    def test_the_admin_is_listed_as_admin(self) -> None:
+        admin = anonymous(self, self.app)
+        login = admin.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+        self.assertEqual(200, login.status_code, login.text)
+        self.assertEqual(204, admin.post("/api/presence", json={"view": "map"}).status_code)
+
+        self.assertEqual("admin", self._person("admin")["role"])
+        self.assertEqual("editor", self._person("alice")["role"])
+        self.assertEqual("viewer", self._person("vera")["role"])
 
     def test_every_lock_a_person_holds_is_listed_the_latest_first(self) -> None:
         harbour = self._project("Harbour")
