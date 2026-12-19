@@ -16,7 +16,7 @@ Bản phát hành đầu tiên.
 - **Xuất annotation:** KML 2.2 với độ cao tuyệt đối khi biết độ cao (điểm kéo xuống mặt đất) và CSV có WKT theo CRS của annotation; file tên `pce_<project>_annotations`.
 - **Export:** bản chụp LAZ hoặc LAS kèm ghi chú, danh sách mọi export, tải từng file có hỗ trợ Range, ZIP nhiều file, xoá từ một dòng, export orphan (site hoặc project đã xoá) được giữ và đánh dấu, viewer export chỉ đọc (`/exports/:id`) chuyển đổi ở lần mở đầu tiên.
 - **Tài khoản và làm việc nhóm:** vai trò viewer, editor và một admin; mỗi tài khoản một phiên; khoá chỉnh sửa cho từng project lấy bằng Edit (trước đó công cụ hiện ở trạng thái tắt kèm lý do); presence; tự đổi mật khẩu; giới hạn số lần đăng nhập sai.
-- **Quản trị** (`/admin`): tài khoản (tạo, vai trò, mật khẩu, vô hiệu hoá, xoá, kết thúc phiên), hành động thay người dùng với mọi thay đổi ghi dưới tên admin, tải máy chủ, bộ nhớ, đĩa, job và dung lượng từng project, mọi file đã lưu kèm kích thước (đánh dấu file không được tham chiếu hoặc bị mất), nhật ký mọi thao tác ghi với tên hành động rõ ràng.
+- **Quản trị** (`/admin`): tài khoản (tạo, vai trò, mật khẩu, vô hiệu hoá, xoá, kết thúc phiên), hành động thay người dùng với mọi thay đổi ghi dưới tên admin, tải máy chủ, bộ nhớ, đĩa, job và dung lượng từng project, mọi file đã lưu kèm kích thước (đánh dấu file không gắn với bản ghi nào hoặc bị mất), nhật ký mọi thao tác ghi với tên hành động rõ ràng.
 - Hộp **Limits** trên thanh ứng dụng: cỡ upload, ngưỡng kích thước site, thời gian tối đa mỗi bước, hàng đợi job, dung lượng đĩa trống, điều xảy ra khi khởi động lại.
 - **Nhận diện:** logo Point Cloud Explorer (chín chấm, từ xanh nhạt tới xanh đậm), favicon và web app manifest.
 
