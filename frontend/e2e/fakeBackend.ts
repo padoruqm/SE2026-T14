@@ -42,7 +42,7 @@ interface FakeSite {
   [key: string]: unknown
 }
 
-export type Role = 'editor' | 'viewer'
+export type Role = 'admin' | 'editor' | 'viewer'
 
 export interface FakeBackend {
   /** Every write the app sent, as "METHOD /path". */
@@ -54,13 +54,14 @@ export interface FakeBackend {
   signOut(): void
 }
 
-const USERS: Record<string, Role> = { erin: 'editor', vic: 'viewer' }
+const USERS: Record<string, Role> = { ada: 'admin', erin: 'editor', vic: 'viewer' }
 
 export async function fakeBackend(
   page: Page,
   options: { user?: string | null } = {},
 ): Promise<FakeBackend> {
   let user = options.user === undefined ? 'erin' : options.user
+  let actingAs: string | null = null
   const locks = new Map<string, { heldBy: string; expiresAt: string }>()
   const created: { id: string; name: string }[] = []
   const sites: FakeSite[] = SITES.map((site) => ({ ...site }))
@@ -108,7 +109,16 @@ export async function fakeBackend(
     ],
   })
 
-  const me = () => (user ? { id: `usr_${user}`, username: user, role: USERS[user] } : null)
+  const me = () => {
+    if (!user) return null
+    const shown = actingAs ?? user
+    return {
+      id: `usr_${shown}`,
+      username: shown,
+      role: USERS[shown],
+      impersonator: actingAs ? { username: user } : null,
+    }
+  }
 
   await page.route(
     (url) => url.pathname.startsWith('/api/'),
@@ -160,7 +170,17 @@ export async function fakeBackend(
           : route.fulfill({ status: 204 })
       }
 
-      if (pathname === '/api/limits') return reply({ maxUploadBytes: 536_870_912 })
+      if (pathname === '/api/limits') {
+        return reply({
+          maxUploadBytes: 536_870_912,
+          siteWarnPoints: 50_000_000,
+          siteMaxPoints: 150_000_000,
+          jobTimeoutSeconds: 600,
+          jobWorkers: 1,
+          minFreeBytes: 5 * 1024 ** 3,
+          diskFreeBytes: 380 * 1024 ** 3,
+        })
+      }
       if (pathname === '/api/exports' && method === 'GET') {
         const url = new URL(request.url())
         const projectId = url.searchParams.get('projectId')
@@ -305,6 +325,77 @@ export async function fakeBackend(
       if (file) {
         backend.octreeFiles.push(file[1]!)
         return route.fulfill({ path: path(`${OCTREE_DIR}/${file[1]}`) })
+      }
+
+      if (pathname.startsWith('/api/admin/')) {
+        if (!user || USERS[user] !== 'admin') return error(403, 'FORBIDDEN')
+        if (pathname === '/api/admin/users') {
+          return reply(
+            Object.entries(USERS).map(([username, role]) => ({
+              id: `usr_${username}`,
+              username,
+              role,
+              disabled: false,
+              createdAt: '2026-12-01T10:00:00Z',
+              lastSeenAt: null,
+              online: username === user,
+              sessions: username === user ? 1 : 0,
+              editing: null,
+              contributions: 0,
+            })),
+          )
+        }
+        if (pathname === '/api/admin/assets') {
+          return reply([
+            {
+              kind: 'site',
+              id: 'site_flat',
+              name: 'Flat rock',
+              projectId: PROJECT_ID,
+              projectName: PROJECT.name,
+              sizeBytes: 160_000_000,
+              files: 6,
+              status: 'ready',
+              detail: '6,028,945 points',
+              createdBy: 'erin',
+              createdAt: '2026-12-02T10:00:00Z',
+              link: `/projects/${PROJECT_ID}/sites/site_flat`,
+            },
+            {
+              kind: 'export',
+              id: 'exp_1',
+              name: 'Flat-rock.laz',
+              projectId: PROJECT_ID,
+              projectName: PROJECT.name,
+              sizeBytes: 40_000_000,
+              files: 1,
+              status: 'laz',
+              detail: 'site Flat rock, orphan: site deleted',
+              createdBy: 'erin',
+              createdAt: '2026-12-02T11:00:00Z',
+              link: '/exports/exp_1',
+            },
+            {
+              kind: 'point cloud',
+              id: 'pc_old',
+              name: 'old.laz',
+              projectId: null,
+              projectName: null,
+              sizeBytes: 9_000_000,
+              files: 4,
+              status: 'unreferenced',
+              detail: 'Stored, but no site, tile or export uses it',
+              createdBy: null,
+              createdAt: null,
+              link: null,
+            },
+          ])
+        }
+        if (pathname === '/api/admin/impersonate') {
+          actingAs =
+            method === 'POST' ? (request.postDataJSON() as { username: string }).username : null
+          return empty()
+        }
       }
 
       backend.unknown.push(`${method} ${pathname}`)
