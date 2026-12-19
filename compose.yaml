@@ -26,6 +26,8 @@ services:
       APP_AUTH_DISABLED: ${APP_AUTH_DISABLED:-0}
       # Demo accounts only: name:role:password,...
       APP_USERS: ${APP_USERS:-editor:editor:editor-demo,viewer:viewer:viewer-demo}
+      # The first admin account `admin`, made on the first start only (tailnet use).
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-admin}
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     volumes:
