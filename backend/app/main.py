@@ -24,14 +24,10 @@ from app.jobs.crop import CropJobRunner
 from app.jobs.runner import ConvertJobRunner
 from app.jobs.sites import SiteJobRunner, SiteProcessor
 from app.jobs.store import JobStore
-from app.processing import (
-    PdalCropProcessor,
-    PdalSiteProcessor,
-    PotreeConverterProcessor,
-    Processor,
-)
-from app.services import sites as sites_service
+from app.processing import PdalCropProcessor, PotreeConverterProcessor, Processor
+from app.processing.pdal_site import PdalSiteProcessor
 from app.services.auth import ensure_admin, ensure_dev_user, seed_users
+from app.services.sites import mark_interrupted
 from app.storage.local import LocalDatasetStorage
 from app.storage.objects import ObjectStore
 
@@ -47,7 +43,9 @@ def _prepare_database(app: FastAPI) -> None:
         seed_users(connection, settings.users, now)
         if not settings.auth_disabled:
             ensure_admin(connection, settings.admin_password, now)
-        sites_service.mark_interrupted(connection, now)
+        # Jobs live in memory: a build that was running when the process
+        # stopped will never finish.
+        mark_interrupted(connection, now)
     finally:
         connection.close()
 
@@ -57,11 +55,11 @@ def create_app(
     processor: Processor | None = None,
     crop_processor: Processor | None = None,
     clock: Clock | None = None,
-    objects: ObjectStore | None = None,
     site_processor: SiteProcessor | None = None,
+    objects: ObjectStore | None = None,
 ) -> FastAPI:
     resolved_settings = settings or Settings.from_environment()
-    app = FastAPI(title="Point Cloud Explorer API", version="0.1.0")
+    app = FastAPI(title="Point Cloud Explorer API", version="1.0.0")
     app.state.settings = resolved_settings
     app.state.clock = clock or utc_now
     app.state.db_path = resolved_settings.database_path
@@ -97,7 +95,7 @@ def create_app(
     )
     app.state.sites = SiteJobRunner(
         storage=app.state.storage,
-        db_path=resolved_settings.database_path,
+        db_path=app.state.db_path,
         site_processor=site_processor
         or PdalSiteProcessor(timeout_seconds=resolved_settings.conversion_timeout_seconds),
         convert_processor=converter,
@@ -113,13 +111,13 @@ def create_app(
     protected = [Depends(current_user)]
     app.include_router(auth_router)
     app.include_router(projects_router, dependencies=protected)
+    app.include_router(tiles_router, dependencies=protected)
+    app.include_router(sites_router, dependencies=protected)
+    app.include_router(exports_router, dependencies=protected)
+    app.include_router(annotations_router, dependencies=protected)
     app.include_router(inspect_router, dependencies=protected)
     app.include_router(presence_router, dependencies=protected)
     app.include_router(admin_router, dependencies=protected)
-    app.include_router(tiles_router, dependencies=protected)
-    app.include_router(sites_router, dependencies=protected)
-    app.include_router(annotations_router, dependencies=protected)
-    app.include_router(exports_router, dependencies=protected)
     app.include_router(datasets_router, dependencies=protected)
     app.include_router(jobs_router, dependencies=protected)
     app.include_router(viewer_router, dependencies=protected)

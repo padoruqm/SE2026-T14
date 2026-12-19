@@ -1,11 +1,12 @@
 openapi: 3.1.0
 info:
   title: Point Cloud Explorer API
-  version: 0.1.0
+  version: 1.0.0
   description: |
-    Contract for the upload, metadata, job, account and project endpoints.
-    This file is the source of truth: the mock server and the generated
-    frontend client are both produced from it.
+    Contract of the Point Cloud Explorer API: accounts and administration, projects, tiles,
+    sites, exports, annotations, presence, uploads, point clouds and jobs.
+    Kept by hand next to the backend; the backend tests compare it with the
+    implemented routes and the frontend client is generated from it.
 
     Every route except `GET /health` and `POST /api/auth/login` needs the
     `pce_session` cookie (401 `UNAUTHENTICATED` without it). Routes that change
