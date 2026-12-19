@@ -73,6 +73,8 @@ def create_app(
         cache_max_bytes=resolved_settings.cache_max_bytes,
     )
     app.state.storage.min_free_bytes = resolved_settings.min_free_bytes
+    # Jobs live in memory: whatever a stopped process was writing is garbage now.
+    app.state.storage.clean_leftovers()
     app.state.job_store = JobStore()
     converter = processor or PotreeConverterProcessor(
         executable=resolved_settings.potree_converter_path,
