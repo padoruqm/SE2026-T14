@@ -1,0 +1,19 @@
+{
+  "id": "pc_flat",
+  "filename": "Flat-rock.laz",
+  "status": "ready",
+  "metadata": {
+    "pointCount": 6028945,
+    "bounds": {
+      "minX": 1726853.9355,
+      "minY": 5922567.7245000005,
+      "minZ": -1.542,
+      "maxX": 1727413.1634999998,
+      "maxY": 5923090.4445,
+      "maxZ": 86.796
+    },
+    "crs": "EPSG:2193"
+  },
+  "viewerUrl": "/api/pointcloud/pc_flat/viewer/metadata.json",
+  "sourceId": null
+}

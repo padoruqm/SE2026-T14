@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "point-cloud-explorer-backend"
+version = "1.0.0"
+description = "Backend API for the Point Cloud Explorer MVP"
+requires-python = ">=3.11"
+dependencies = [
+  "boto3>=1.34,<2.0",
+  "fastapi>=0.115,<1.0",
+  "pwdlib[argon2]>=0.2,<1.0",
+  "pyproj>=3.6,<4.0",
+  "python-multipart>=0.0.9,<1.0",
+  "uvicorn[standard]>=0.30,<1.0",
+]
+
+[project.optional-dependencies]
+dev = ["httpx>=0.27,<1.0", "pyyaml>=6.0,<7.0", "ruff>=0.6,<1.0"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008", "B905", "E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+"app.db" = ["migrations/*.sql"]
