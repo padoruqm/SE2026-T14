@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "point-cloud-explorer-backend"
-version = "0.1.0"
+version = "1.0.0"
 description = "Backend API for the Point Cloud Explorer MVP"
 requires-python = ">=3.11"
 dependencies = [

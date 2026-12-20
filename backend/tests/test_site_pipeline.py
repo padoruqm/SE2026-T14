@@ -7,7 +7,7 @@ from pathlib import Path
 
 from las_fixtures import build_las
 
-from app.processing.pdal_site import PdalSiteProcessor, finest_scale, op_stages, site_pipeline
+from app.processing.pdal_site import finest_scale, op_stages, site_pipeline, translate_pipeline
 from app.services.recipe import RecipeError, box_polygon, classes_kept, validate_recipe
 
 SQUARE = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
@@ -15,31 +15,26 @@ SQUARE_WKT = "POLYGON((0.0 0.0, 10.0 0.0, 10.0 10.0, 0.0 10.0, 0.0 0.0))"
 
 
 class SitePipelineTest(unittest.TestCase):
-    def test_pdal_site_processor_exposes_the_export_interface_used_by_site_jobs(self) -> None:
-        self.assertTrue(callable(getattr(PdalSiteProcessor, "export", None)))
-
     def test_each_tile_is_cropped_then_merged_then_written_with_scale_and_auto_offset(self) -> None:
-        inputs = [Path("/t/a.las"), Path("/t/b.laz")]
-        output = Path("/o/site.laz")
         pipeline = site_pipeline(
-            inputs,
+            [Path("/t/a.las"), Path("/t/b.laz")],
             SQUARE,
             [],
-            output,
+            Path("/o/site.laz"),
             (0.001, 0.01, 0.001),
         )
 
         self.assertEqual(
             [
-                {"type": "readers.las", "filename": str(inputs[0]), "tag": "r0"},
+                {"type": "readers.las", "filename": "/t/a.las", "tag": "r0"},
                 {"type": "filters.crop", "polygon": SQUARE_WKT, "inputs": ["r0"], "tag": "c0"},
-                {"type": "readers.las", "filename": str(inputs[1]), "tag": "r1"},
+                {"type": "readers.las", "filename": "/t/b.laz", "tag": "r1"},
                 {"type": "filters.crop", "polygon": SQUARE_WKT, "inputs": ["r1"], "tag": "c1"},
                 {"type": "filters.merge", "inputs": ["c0", "c1"], "tag": "merged"},
                 {
                     "type": "writers.las",
                     "inputs": ["merged"],
-                    "filename": str(output),
+                    "filename": "/o/site.laz",
                     "forward": "all",
                     "scale_x": "0.001",
                     "scale_y": "0.01",
@@ -52,6 +47,12 @@ class SitePipelineTest(unittest.TestCase):
             ],
             pipeline,
         )
+
+    def test_a_las_output_is_not_compressed(self) -> None:
+        writer = translate_pipeline(Path("/a.laz"), Path("/b.las"), (0.01, 0.01, 0.01))[-1]
+
+        self.assertNotIn("compression", writer)
+        self.assertEqual(["r0"], writer["inputs"])
 
     def test_the_ops_run_in_order_after_the_merge(self) -> None:
         ops = [

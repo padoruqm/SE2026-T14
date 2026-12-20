@@ -51,7 +51,7 @@ class SiteProcessor(Protocol):
         output: Path,
     ) -> LasMetadata: ...
 
-    def export(self, source: Path, output: Path) -> LasMetadata: ...
+    def translate(self, source: Path, output: Path) -> LasMetadata: ...
 
 
 class _JobFailed(Exception):
@@ -370,7 +370,9 @@ class SiteJobRunner:
                     "INVALID_POINT_CLOUD", "The site's dataset file could not be read"
                 ) from exc
         else:
-            metadata = await self._execute(job, "PDAL", self._pdal.export, request.source, output)
+            metadata = await self._execute(
+                job, "PDAL", self._pdal.translate, request.source, output
+            )
         self._report_progress(job, 80)
         export_id = f"exp_{uuid4().hex}"
         size = output.stat().st_size
