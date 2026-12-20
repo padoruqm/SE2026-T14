@@ -33,17 +33,18 @@ jobs:
         run: |
           ruff check .
           ruff format --check .
-      - name: Start MinIO for S3 tests
+      - name: MinIO for the S3 client tests
         run: |
-          minio_image="$(grep -o 'cgr.dev/chainguard/minio@sha256:[0-9a-f]*' ../compose.yaml)"
           docker run -d --name minio -p 127.0.0.1:9000:9000 --tmpfs /data:uid=65532 \
             -e MINIO_ROOT_USER=ci-user -e MINIO_ROOT_PASSWORD=ci-secret-key \
-            "$minio_image" server /data
+            "$(grep -o 'cgr.dev/chainguard/minio@sha256:[0-9a-f]*' ../compose.yaml)" server /data
           if ! curl -sf --retry 30 --retry-delay 1 --retry-all-errors \
               http://127.0.0.1:9000/minio/health/live; then
             docker logs minio
             exit 1
           fi
+      # PDAL and PotreeConverter are not installed here: their tests skip, and run in the
+      # Docker build below.
       - name: Unit and API tests
         run: python -m unittest discover -s tests
         env:
@@ -66,7 +67,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - name: Lint
+      - name: Lint (oxlint, ESLint, OpenAPI)
         run: npm run lint
       - name: Formatting
         run: npx prettier --check src e2e/*.ts
@@ -76,8 +77,8 @@ jobs:
           git diff --exit-code -- src/api/generated
       - run: npm run typecheck
       - name: Unit tests
-        run: npm test
-      - name: Fetch Potree
+        run: npx vitest run
+      - name: Potree
         run: ../scripts/fetch-potree.sh
       - run: npm run build-only
       - name: Browser tests
@@ -97,6 +98,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      # The backend build runs the PDAL tests against the real binaries; the frontend build
+      # type-checks and bundles with Potree.
       - name: Build
         uses: docker/bake-action@v5
         with:
