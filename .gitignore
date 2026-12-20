@@ -11,6 +11,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+*.egg-info/
 .coverage
 htmlcov/
 .venv/
@@ -22,6 +23,7 @@ dist/
 coverage/
 .vite/
 *.tsbuildinfo
+.eslintcache
 
 # Editors and OS
 .DS_Store
@@ -51,3 +53,13 @@ docs/
 
 # Local agent instructions
 AGENTS.md
+
+# Potree release files (scripts/fetch-potree.sh)
+frontend/public/potree/
+
+# Playwright
+test-results/
+playwright-report/
+
+# Benchmark raw results (frontend/bench, docs/benchmarks.md)
+frontend/bench/results/

@@ -1,0 +1,4600 @@
+openapi: 3.1.0
+info:
+  title: Point Cloud Explorer API
+  version: 1.0.0
+  description: |
+    Contract of the Point Cloud Explorer API: accounts and administration, projects, tiles,
+    sites, exports, annotations, presence, uploads, point clouds and jobs.
+    Kept by hand next to the backend; the backend tests compare it with the
+    implemented routes and the frontend client is generated from it.
+
+    Every route except `GET /health` and `POST /api/auth/login` needs the
+    `pce_session` cookie (401 `UNAUTHENTICATED` without it). Routes that change
+    data need the `editor` role (403 `FORBIDDEN` for a viewer); `/api/admin/*`
+    needs the admin account.
+servers:
+  - url: http://127.0.0.1:8000
+    description: Local backend
+  - url: http://127.0.0.1:4010
+    description: Local mock server (`npm run mock`)
+security:
+  - cookieAuth: []
+tags:
+  - name: auth
+    description: Sign in, sign out and server limits
+  - name: projects
+    description: Projects and the editing lock
+  - name: upload
+    description: Receive LAS/LAZ files
+  - name: pointcloud
+    description: Point cloud resources, metadata and conversion
+  - name: jobs
+    description: Long-running processing jobs
+  - name: sites
+    description: Survey sites, recipes and builds
+  - name: annotations
+    description: Project annotations (map and 3D positions) and their KML/CSV export
+
+  - name: exports
+    description: Published snapshots of site datasets
+
+paths:
+  /api/auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in and start a session
+      description: |
+        Sets the `pce_session` cookie (httpOnly, SameSite=Lax, path `/`, valid
+        for 12 hours). An unknown user and a wrong password give the same answer.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              username: alice
+              password: secret
+      responses:
+        "200":
+          description: Signed in
+          headers:
+            Set-Cookie:
+              description: The `pce_session` session cookie
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+              example:
+                user:
+                  id: usr_5e0c1f
+                  username: alice
+                  role: editor
+        "401":
+          description: Unknown user or wrong password
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: INVALID_CREDENTIALS
+                  message: The username or password is wrong
+                  requestId: req_4c1d9e
+                  details: {}
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the session and clear the cookie
+      responses:
+        "204":
+          description: Signed out
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/auth/me:
+    get:
+      tags: [auth]
+      operationId: getCurrentUser
+      summary: The signed-in user
+      responses:
+        "200":
+          description: The user of the current session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+              example:
+                user:
+                  id: usr_5e0c1f
+                  username: alice
+                  role: editor
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/auth/password:
+    post:
+      summary: Change Password
+      description: The signed-in person changes their own password (not while acting as someone).
+      operationId: changePassword
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: No valid session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Wrong password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+
+  /api/projects/order:
+    put:
+      summary: Order Projects
+      description: 'The shared order of the projects list (cosmetic: editors, no lock).'
+      operationId: orderProjects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectOrder'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          description: No valid session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The user is not an editor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/projects/{project_id}/appearance:
+    put:
+      summary: Set Project Appearance
+      description: 'The project''s colour on the map (cosmetic: editors, no lock).'
+      operationId: setProjectAppearance
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Project Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectAppearance'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResponse'
+        '401':
+          description: No valid session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: The user is not an editor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/limits:
+    get:
+      tags: [auth]
+      operationId: getLimits
+      summary: Server limits the UI needs
+      responses:
+        "200":
+          description: Limits
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Limits"
+              example:
+                maxUploadBytes: 536870912
+                siteWarnPoints: 50000000
+                siteMaxPoints: 150000000
+                jobTimeoutSeconds: 600
+                jobWorkers: 1
+                minFreeBytes: 5368709120
+                diskFreeBytes: 380000000000
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: List projects, most recently updated first
+      description: |
+        Open to viewers. `lock` is null when nobody holds a live lease.
+        `tileCount` and `siteCount` count the project's tiles and sites.
+      responses:
+        "200":
+          description: All projects; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Project"
+              example:
+                - id: prj_7a2f90c1
+                  name: NSW 2013 tiles
+                  crs: null
+                  status: draft
+                  tileCount: 0
+                  siteCount: 0
+                  createdAt: "2026-12-02T10:00:00.000Z"
+                  updatedAt: "2026-12-02T10:00:00.000Z"
+                  createdBy: alice
+                  lock:
+                    heldBy: alice
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+                  layers: []
+                  defaultLayerId: null
+                  stats:
+                    pointCount: 0
+                    areaKm2: 0
+                    siteStatusCounts: { empty: 0, building: 0, ready: 0, stale: 0, failed: 0 }
+                    exportCount: 0
+                    latestExportAt: null
+                    annotationCount: 0
+                    lastActivityAt: "2026-12-02T10:00:00.000Z"
+                  thumbnail: { bounds: null, tiles: [], sites: [] }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: Create a project (editor)
+      description: The new project is a `draft` without a CRS and nobody holds its lock.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectCreate"
+            example:
+              name: NSW 2013 tiles
+      responses:
+        "201":
+          description: Project created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}:
+    get:
+      tags: [projects]
+      operationId: getProject
+      summary: Get a project
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      summary: Rename a project or change its status (editor holding the lock)
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectUpdate"
+            example:
+              status: paused
+      responses:
+        "200":
+          description: The updated project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [projects]
+      operationId: deleteProject
+      summary: Delete a project with its tiles and sites (editor holding the lock)
+      description: Site datasets are removed with the project.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "204":
+          description: Project deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/lock:
+    post:
+      tags: [projects]
+      operationId: acquireProjectLock
+      summary: Take the editing lock of a project (editor)
+      description: |
+        The lock is a lease of 600 seconds (`APP_LOCK_TTL_SECONDS`). Taking it
+        again as the holder renews it; a lease that ran out can be taken by
+        anyone. A live lease of another editor answers 409 `LOCKED` with
+        `details.heldBy`. There is no force-unlock.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The caller holds the lock
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lock"
+              example:
+                heldBy: alice
+                expiresAt: "2026-12-02T10:10:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [projects]
+      operationId: releaseProjectLock
+      summary: Release the editing lock (editor)
+      description: |
+        Releasing when nobody holds the lock is fine (204). A live lease of
+        another editor answers 403 `NOT_LOCK_HOLDER`.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "204":
+          description: The caller no longer holds the lock
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/NotLockHolder"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/lock/heartbeat:
+    post:
+      tags: [projects]
+      operationId: heartbeatProjectLock
+      summary: Extend the lease; send it every 60 seconds (editor)
+      description: |
+        Only a live lease held by the caller is extended. After the lease ran
+        out the answer is 403 `NOT_LOCK_HOLDER` and the lock must be taken again.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The lease now ends at `expiresAt`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lock"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/NotLockHolder"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/upload:
+    post:
+      tags: [upload]
+      operationId: uploadPointCloud
+      summary: Upload a LAS/LAZ point cloud
+      description: |
+        The file is streamed to storage under a server-generated name. The LAS
+        header is validated on the way: a bad signature, a truncated or
+        inconsistent header, an unsupported extension or an oversized file is
+        rejected and nothing is kept. `metadata` is read from the header;
+        `crs` is null when the file declares no EPSG code.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  contentEncoding: base64
+                  contentMediaType: application/octet-stream
+                  description: LAS/LAZ point cloud file
+      responses:
+        "201":
+          description: File stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PointCloud"
+              example:
+                id: pc_8f3a1c
+                filename: survey.laz
+                status: uploaded
+                metadata:
+                  pointCount: 1250000
+                  bounds:
+                    minX: 100.0
+                    minY: 200.0
+                    minZ: 0.0
+                    maxX: 180.5
+                    maxY: 260.25
+                    maxZ: 42.7
+                  crs: EPSG:32648
+        "413":
+          $ref: "#/components/responses/FileTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedFileType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/pointcloud:
+    get:
+      tags: [pointcloud]
+      operationId: listPointClouds
+      summary: List all point clouds, newest first
+      description: |
+        Every item has the same shape as the response of `getPointCloud`.
+        Point clouds whose data is no longer available are left out, as
+        `getPointCloud` answers 410 for them. Point clouds stored before creation
+        times were recorded come last.
+      responses:
+        "200":
+          description: All point clouds, newest first; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PointCloudDetail"
+              example:
+                - id: pc_8f3a1c
+                  filename: survey.laz
+                  status: ready
+                  metadata:
+                    pointCount: 1250000
+                    bounds:
+                      minX: 100.0
+                      minY: 200.0
+                      minZ: 0.0
+                      maxX: 180.5
+                      maxY: 260.25
+                      maxZ: 42.7
+                    crs: EPSG:32648
+                  viewerUrl: /api/pointcloud/pc_8f3a1c/viewer/metadata.json
+                  sourceId: null
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/pointcloud/{id}:
+    delete:
+      tags: [pointcloud]
+      operationId: deletePointCloud
+      summary: Delete a point cloud with its files and metadata
+      description: |
+        Removes the uploaded file, the converted viewer files and the metadata
+        record. Point clouds cropped from this one are kept: their `sourceId`
+        stays as it was, but it no longer resolves.
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+      responses:
+        "204":
+          description: Point cloud deleted
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: A conversion or crop job is still queued or running for this point cloud
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: CONFLICT
+                  message: A job is still running on this point cloud
+                  requestId: req_4c1d9e
+                  details: {}
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [pointcloud]
+      operationId: getPointCloud
+      summary: Get a point cloud with its metadata and viewer URL
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+      responses:
+        "200":
+          description: Point cloud resource
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PointCloudDetail"
+              example:
+                id: pc_8f3a1c
+                filename: survey.laz
+                status: ready
+                metadata:
+                  pointCount: 1250000
+                  bounds:
+                    minX: 100.0
+                    minY: 200.0
+                    minZ: 0.0
+                    maxX: 180.5
+                    maxY: 260.25
+                    maxZ: 42.7
+                  crs: EPSG:32648
+                viewerUrl: /api/pointcloud/pc_8f3a1c/viewer/metadata.json
+                sourceId: null
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/pointcloud/{id}/download:
+    get:
+      tags: [pointcloud]
+      operationId: downloadPointCloud
+      summary: Download a ready point cloud as LAS/LAZ
+      description: |
+        Streams the stored LAS/LAZ source file with its recorded filename.
+        Downloads are available only when the point cloud status is `ready`.
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+      responses:
+        "200":
+          description: LAS/LAZ file downloaded
+          headers:
+            Content-Disposition:
+              description: Attachment filename from the point-cloud record
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Point cloud is not ready for download
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/RequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: CONFLICT
+                  message: Point cloud is not ready for download
+                  requestId: req_4c1d9e
+                  details: {}
+        "410":
+          $ref: "#/components/responses/Gone"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/pointcloud/{id}/convert:
+    post:
+      tags: [pointcloud]
+      operationId: convertPointCloud
+      summary: Start the viewer conversion job for a point cloud
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConvertRequest"
+            example:
+              force: false
+      responses:
+        "202":
+          description: Conversion job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+              example:
+                id: job_21b7d0
+                type: convert
+                state: queued
+                progress: null
+                resultId: null
+                error: null
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/pointcloud/{id}/crop:
+    post:
+      tags: [pointcloud]
+      operationId: cropPointCloud
+      summary: Start a job that crops a point cloud to a box or polygon
+      description: |
+        Provide exactly one of `bounds` or `polygon`. `bounds` uses world
+        coordinates, the same frame as `metadata.bounds`. A polygon uses XY
+        world coordinates and needs `mode: inside` or `outside`; optionally
+        provide `zRange` to restrict the height. The job's `resultId` is the
+        ID of the new point cloud that holds the cropped points; its
+        `sourceId` points back to this one.
+      parameters:
+        - $ref: "#/components/parameters/PointCloudId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CropRequest"
+            example:
+              polygon:
+                - [500010.0, 2000005.0]
+                - [500030.0, 2000005.0]
+                - [500030.0, 2000045.0]
+              mode: inside
+              zRange:
+                minZ: 100.0
+                maxZ: 106.0
+              outputFormat: laz
+      responses:
+        "202":
+          description: Crop job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+              example:
+                id: job_5c0e12
+                type: crop
+                state: queued
+                progress: null
+                resultId: null
+                error: null
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/job/{id}:
+    get:
+      tags: [jobs]
+      operationId: getJob
+      summary: Get the state of a job
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Opaque job ID
+          schema:
+            type: string
+          example: job_21b7d0
+      responses:
+        "200":
+          description: Job resource
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+              examples:
+                running:
+                  summary: Job in progress
+                  value:
+                    id: job_21b7d0
+                    type: convert
+                    state: running
+                    progress: 40
+                    resultId: null
+                    error: null
+                succeeded:
+                  summary: Job finished
+                  value:
+                    id: job_21b7d0
+                    type: convert
+                    state: succeeded
+                    progress: 100
+                    resultId: pc_8f3a1c
+                    error: null
+                failed:
+                  summary: Job failed
+                  value:
+                    id: job_21b7d0
+                    type: convert
+                    state: failed
+                    progress: null
+                    resultId: null
+                    error:
+                      code: INVALID_POINT_CLOUD
+                      message: The uploaded file is not a supported point cloud
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/tiles:
+    get:
+      tags: [tiles]
+      operationId: listTiles
+      summary: List the tiles of a project, oldest first
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The tiles; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Tile"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [tiles]
+      operationId: uploadTile
+      summary: Add a LAS/LAZ tile to a project (editor holding the lock)
+      description: |
+        The file is streamed to storage, its header validated (extension
+        `.las` or `.laz`, `.copc.laz` included; LAS signature and header) and
+        its XY bounds reprojected from the tile's own CRS to WGS84 for the
+        footprint. Nothing is kept when the request fails.
+
+        A tile in any CRS is accepted (real survey folders mix GDA94 and
+        GDA2020 tiles of the same ground). The project CRS is the CRS of the
+        default layer; a tile whose CRS differs is flagged with
+        `crsMatchesProject: false`, and later slices leave flagged tiles out
+        of site builds.
+
+        `overlaps` lists every other tile whose footprint shares more than 1%
+        of the smaller tile's area (exact polygon intersection, not a bounding
+        box test), with the share; the other tiles' lists are updated too.
+        Tiles are grouped into survey layers: the survey key of the file name
+        (extension and trailing all-digit tile codes dropped), the CRS and the
+        overlap decide the layer (a tile overlapping a tile of its layer by
+        more than 20% starts a new layer).
+
+        A file that declares no CRS is refused with 422 `CRS_REQUIRED`. The
+        same filename and size twice in a project is 409 `CONFLICT` (a lock
+        problem is 409 `LOCKED`).
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  contentEncoding: base64
+                  contentMediaType: application/octet-stream
+                  description: LAS/LAZ tile
+      responses:
+        "201":
+          description: Tile stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Tile"
+              example:
+                id: tile_5b1e6f0a
+                filename: PortHacking201304-LID1-C3-AHD_3286230_56_0002_0002.laz
+                sizeBytes: 28152672
+                pointCount: 7924167
+                crs: EPSG:28356
+                bounds:
+                  minX: 328000.0
+                  minY: 6236000.0
+                  minZ: -3.2
+                  maxX: 330000.0
+                  maxY: 6238000.0
+                  maxZ: 190.4
+                crsMatchesProject: true
+                overlaps: []
+                layerId: layer_5b1e6f0a
+                layerLabel: PortHacking201304-LID1-C3-AHD
+                createdAt: "2026-12-02T10:05:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrDuplicate"
+        "413":
+          $ref: "#/components/responses/FileTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedFileType"
+        "422":
+          $ref: "#/components/responses/UnprocessableTile"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/tiles/{tileId}:
+    delete:
+      tags: [tiles]
+      operationId: deleteTile
+      summary: Remove a tile (editor holding the lock)
+      description: |
+        Deletes the file and the record and recomputes the overlaps of the
+        remaining tiles. Removing the last tile resets the project CRS to null.
+        Sites built from the tile become `stale`. Refused with 409 `CONFLICT`
+        while a site of the project is building.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: tileId
+          in: path
+          required: true
+          description: Opaque tile ID
+          schema:
+            type: string
+          example: tile_5b1e6f0a
+      responses:
+        "204":
+          description: Tile removed
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/footprints:
+    get:
+      tags: [tiles]
+      operationId: getFootprints
+      summary: Tile, layer and site outlines for the map, as GeoJSON in WGS84
+      description: |
+        Open to viewers. One Feature per tile (`properties.kind: tile`) and one
+        per layer (`kind: layer`; the bounding rectangle of the layer's tiles
+        in the layer's CRS, reprojected, which is what the map fits to) and one
+        per site (`kind: site`, the polygon drawn for it). Rings are closed
+        and use `[lon, lat]`; each tile is reprojected from its own CRS.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: A GeoJSON FeatureCollection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FootprintCollection"
+              example:
+                type: FeatureCollection
+                features:
+                  - type: Feature
+                    geometry:
+                      type: Polygon
+                      coordinates:
+                        - - [151.135968, -34.074641]
+                          - [151.157633, -34.074968]
+                          - [151.158023, -34.05694]
+                          - [151.136363, -34.056613]
+                          - [151.135968, -34.074641]
+                    properties:
+                      kind: tile
+                      id: tile_5b1e6f0a
+                      name: PortHacking201304-LID1-C3-AHD_3286230_56_0002_0002.laz
+                      pointCount: 7924167
+                      sizeBytes: 28152672
+                      crs: EPSG:28356
+                      crsMatchesProject: true
+                      layerId: layer_5b1e6f0a
+                      layerLabel: PortHacking201304-LID1-C3-AHD
+                      inDefaultLayer: true
+                      overlaps: []
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/sites:
+    get:
+      tags: [sites]
+      operationId: listSites
+      summary: List a project's sites
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The sites, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [sites]
+      operationId: createSite
+      summary: Draw a site on one survey layer (editor holding the lock)
+      description: |
+        The polygon is a closed or open ring of [longitude, latitude] pairs in
+        WGS84. It is validated, projected into the selected layer's CRS and
+        must overlap at least one tile. When `layerId` is omitted, the
+        project's default layer is used.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteCreate"
+      responses:
+        "201":
+          description: Site created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}:
+    get:
+      tags: [sites]
+      operationId: getSite
+      summary: Get a site
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "200":
+          description: Site and its last successful build, if any
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [sites]
+      operationId: updateSite
+      summary: Rename, move or change a site's recipe (editor holding the lock)
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteUpdate"
+      responses:
+        "200":
+          description: Updated site
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Site"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [sites]
+      operationId: deleteSite
+      summary: Delete a site and its current dataset (editor holding the lock)
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "204":
+          description: Site deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}/estimate:
+    get:
+      tags: [sites]
+      operationId: estimateSite
+      summary: Estimate the size and build cost of a site
+      description: Estimate point count from the area of its intersecting tiles before applying its recipe.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "200":
+          description: Estimated size and configured thresholds
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SizeEstimate"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}/build:
+    post:
+      tags: [sites]
+      operationId: buildSite
+      summary: Build the site's dataset for the 3D viewer (editor holding the lock)
+      description: |
+        Crops each intersecting tile of the site's layer to its polygon,
+        merges the cropped tiles, applies the recipe and converts the result
+        for the viewer. A failed rebuild leaves the previous dataset available.
+        Builds above `APP_SITE_MAX_POINTS` are refused.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      responses:
+        "202":
+          description: Site build queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrSiteConflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/annotations:
+    get:
+      tags: [annotations]
+      operationId: listAnnotations
+      summary: List the annotations of a project, oldest first
+      description: Open to viewers.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The annotations; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Annotation"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [annotations]
+      operationId: createAnnotation
+      summary: Add an annotation (editor holding the lock)
+      description: |
+        Give either `lon` and `lat` (a click on the map, WGS84) or `x` and `y`
+        (a pick in 3D, in `crs`, by default the project CRS); `z` is optional
+        with both. The server fills the other pair with pyproj (always x/y
+        order) and stores both, so later changes of the project CRS do not move
+        the annotation. Without a `crs` in the request and without a project
+        CRS (no tiles yet) the answer is 409 `CRS_REQUIRED`. `siteId` must name
+        a site of the project.
+
+        A measurement is saved with `kind: line` or `kind: polygon` and its
+        vertices in `points` ([x, y, z|null] in `crs`, picked in 3D) or
+        `lonlat` (drawn on the map). The server converts every vertex, checks
+        the shape, and computes the lengths, height differences, slopes,
+        area and perimeter in the (projected) CRS.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationCreate"
+            examples:
+              fromMap:
+                value:
+                  title: Kiama Blowhole
+                  lon: 150.8641
+                  lat: -34.6716
+              from3d:
+                value:
+                  title: Rock platform
+                  note: Wave-cut platform, check at low tide
+                  x: 303000.0
+                  y: 6161000.0
+                  z: 4.25
+                  attributes:
+                    rock: latite
+                    safe: false
+              distance3d:
+                value:
+                  title: Harbour wall
+                  kind: line
+                  crs: EPSG:28356
+                  siteId: site_4d1c
+                  points: [[303000.0, 6161000.0, 2.0], [303030.0, 6161000.0, 2.0], [303030.0, 6161040.0, 32.0]]
+              areaOnMap:
+                value:
+                  title: Boat ramp
+                  kind: polygon
+                  lonlat: [[150.8601, -34.6736], [150.8604, -34.6736], [150.8604, -34.6733]]
+      responses:
+        "201":
+          description: Annotation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LockedOrCrsRequired"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/projects/{projectId}/annotations/export:
+    get:
+      tags: [annotations]
+      operationId: exportAnnotations
+      summary: Download the annotations as KML 2.2 or CSV
+      description: |
+        Open to viewers. KML: a Document named after the project, one
+        Placemark per annotation (name = title; a Point, a LineString or a
+        Polygon whose outer LinearRing is closed and counter-clockwise). With a
+        height at every vertex the shape is `altitudeMode absolute` at
+        `lon,lat,z` (z above the survey's vertical datum, close to the mean sea
+        level Google Earth uses; points are extruded to the ground); otherwise
+        it is `clampToGround` with `tessellate 1` and `lon,lat,0`. Each has an
+        HTML description with the measurements
+        and their units, the note, x/y and z in the annotation's CRS, the
+        attributes, author and time; the same values in ExtendedData). CSV:
+        UTF-8 with a byte order mark, a header row `id,title,note,lon,lat,x,
+        y,z,crs,site_id,created_by,created_at,kind,unit,length_2d,length_3d,
+        height_diff,area,perimeter,wkt` (`wkt` in the annotation's CRS: POINT,
+        LINESTRING or POLYGON, with Z when every vertex has a height) then one
+        column per attribute key (union over the annotations, sorted; a key
+        equal to a fixed column is prefixed with `attr_`). A project without
+        annotations gives a valid empty file.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [kml, csv]
+      responses:
+        "200":
+          description: The file, as an attachment named `pce_<project>_annotations.kml|csv`
+          headers:
+            Content-Disposition:
+              description: 'attachment; filename="pce_<project>_annotations.kml"'
+              schema:
+                type: string
+          content:
+            application/vnd.google-earth.kml+xml:
+              schema:
+                type: string
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/annotations/{annotationId}:
+    patch:
+      tags: [annotations]
+      operationId: updateAnnotation
+      summary: Change or move an annotation (editor holding the project lock)
+      description: |
+        Only the fields sent change. `attributes` replaces the whole object;
+        `note: null` and `attributes: null` clear them. A move (`lon`+`lat` or
+        `x`+`y`, in the annotation's own CRS) recomputes the other pair and
+        sets `z` to the value sent, or null; `z` alone changes only the height.
+      parameters:
+        - $ref: "#/components/parameters/AnnotationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnotationUpdate"
+            example:
+              title: Blowhole (north)
+      responses:
+        "200":
+          description: The updated annotation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Annotation"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [annotations]
+      operationId: deleteAnnotation
+      summary: Delete an annotation (editor holding the project lock)
+      parameters:
+        - $ref: "#/components/parameters/AnnotationId"
+      responses:
+        "204":
+          description: Annotation deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/exports:
+    get:
+      tags: [exports]
+      operationId: listExports
+      summary: List exports, newest first
+      description: |
+        Open to viewers. Hidden exports are left out unless an editor asks
+        with `includeHidden=true` (the flag is ignored for viewers). Exports
+        outlive their site and project; filter on the IDs they were made from.
+      parameters:
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: siteId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: includeHidden
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The exports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Export"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/exports/archive:
+    get:
+      summary: Download Archive
+      description: 'Several exports in one ZIP: `ids` is a comma-separated list.'
+      operationId: downloadArchive
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: ids
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Ids
+      responses:
+        '200':
+          description: The exported LAS/LAZ file
+          headers:
+            Content-Disposition:
+              description: Attachment with the export filename
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: Part of the file (Range request)
+        '401':
+          description: No valid session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Export not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: The file is no longer available
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: "#/components/responses/InternalError"
+
+  /api/exports/{exportId}:
+    get:
+      tags: [exports]
+      operationId: getExport
+      summary: Get an export
+      description: Open to viewers; a hidden export is 404 for a viewer.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "200":
+          description: Export
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Export"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [exports]
+      operationId: updateExport
+      summary: Hide or show an export (editor)
+      description: |
+        Needs the lock of the export's project while that project exists;
+        after it was deleted, the editor role is enough.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportUpdate"
+            example:
+              hidden: true
+      responses:
+        "200":
+          description: The updated export
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Export"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [exports]
+      operationId: deleteExport
+      summary: Delete an export and its file (editor)
+      description: Same lock rule as `updateExport`.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "204":
+          description: Export deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/exports/{exportId}/download:
+    get:
+      tags: [exports]
+      operationId: downloadExport
+      summary: Download the exported LAS/LAZ file
+      description: |
+        Open to viewers (a hidden export is 404 for them). Sent as an
+        attachment with the export filename; `Range` requests are answered
+        with 206.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "200":
+          description: The exported file
+          headers:
+            Content-Disposition:
+              description: Attachment with the export filename
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: The requested byte range
+          headers:
+            Content-Range:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/exports/{exportId}/viewer:
+    post:
+      tags: [exports]
+      operationId: prepareExportView
+      summary: Prepare the read-only 3D view of an export
+      description: |
+        Open to viewers: converts the export's own file for the 3D viewer once
+        (a cache; orphans included). Later calls answer a finished job. The
+        files are then served under /api/exports/{exportId}/viewer/.
+      parameters:
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "202":
+          description: The job preparing (or that prepared) the view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/sites/{siteId}/exports:
+    post:
+      tags: [exports]
+      operationId: exportSite
+      summary: Start a job that exports the site's current dataset (editor holding the lock)
+      description: |
+        The site must be `ready` (409 `CONFLICT` "Rebuild the site before
+        exporting" when it is empty, stale, failed or building). The job
+        copies the dataset file to `exports/` (a real copy) or converts it
+        with PDAL to the other format, reads its header and records the
+        export; `resultId` is the export ID. 409 `CONFLICT` also while a build
+        or export of the site runs.
+      parameters:
+        - $ref: "#/components/parameters/SiteId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportCreate"
+            example:
+              format: laz
+              note: Beach after removing vegetation
+      responses:
+        "202":
+          description: Export job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+              example:
+                id: job_5e2a7c
+                type: export
+                state: queued
+                progress: null
+                resultId: null
+                error: null
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Locked"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/inspect:
+    post:
+      summary: Inspect Files
+      description: 'Footprints, overlaps and survey layers of local files from their LAS headers
+
+        only (the browser sends each file''s first bytes); nothing is stored.'
+      operationId: inspectFiles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InspectResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+
+  /api/presence:
+    get:
+      summary: List Presence
+      operationId: listPresence
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Person'
+                type: array
+                title: Response List Presence Api Presence Get
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+    post:
+      summary: Report Presence
+      operationId: reportPresence
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PresenceReport'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+  /api/admin/users:
+    get:
+      summary: List Accounts
+      operationId: listAccounts
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Account'
+                type: array
+                title: Response List Accounts Api Admin Users Get
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+    post:
+      summary: Create Account
+      operationId: createAccount
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+  /api/admin/users/{user_id}:
+    patch:
+      summary: Update Account
+      operationId: updateAccount
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    delete:
+      summary: Delete Account
+      operationId: deleteAccount
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /api/admin/users/{user_id}/sessions:
+    delete:
+      summary: End Account Sessions
+      description: Sign the account out everywhere (and release the project lock it holds).
+      operationId: endAccountSessions
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /api/admin/impersonate:
+    post:
+      summary: Start Acting As
+      description: 'Act as another account in this session: its rights, every change logged as the admin
+
+        acting as it.'
+      operationId: startActingAs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActAs'
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+    delete:
+      summary: Stop Acting As
+      operationId: stopActingAs
+      responses:
+        '204':
+          description: Successful Response
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+  /api/admin/server:
+    get:
+      summary: Server Info
+      operationId: serverInfo
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServerInfo'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+      security:
+      - cookieAuth: []
+  /api/admin/assets:
+    get:
+      tags: [admin]
+      operationId: listAssets
+      summary: Everything stored on the server, with sizes
+      description: |
+        Admins only. Tiles, sites (their built data), exports (with their 3D
+        views; orphans say so), point clouds and files nothing refers to any
+        more (`status: unreferenced`), rows whose file is gone (`missing`), and
+        the database. Sizes are counted in the object store when there is one.
+      responses:
+        "200":
+          description: The assets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [kind, id, name, projectId, projectName, sizeBytes, files, status, detail, createdBy, createdAt, link]
+                  properties:
+                    kind: { type: string, enum: [tile, site, export, point cloud, other] }
+                    id: { type: string }
+                    name: { type: string }
+                    projectId: { type: [string, "null"] }
+                    projectName: { type: [string, "null"] }
+                    sizeBytes: { type: integer }
+                    files: { type: integer }
+                    status: { type: [string, "null"] }
+                    detail: { type: [string, "null"] }
+                    createdBy: { type: [string, "null"] }
+                    createdAt: { type: [string, "null"] }
+                    link: { type: [string, "null"] }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/admin/audit:
+    get:
+      summary: Audit Log
+      operationId: auditLog
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: user
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Actor or acted user
+          title: User
+        description: Actor or acted user
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Text in the action or the target name
+          title: Q
+        description: Text in the action or the target name
+      - name: failed
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Failed
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 1
+          default: 200
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEntry'
+                title: Response Audit Log Api Admin Audit Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: pce_session
+      description: Session cookie set by `login`; the browser sends it on every request
+
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      description: Opaque project ID
+      schema:
+        type: string
+      example: prj_7a2f90c1
+
+    PointCloudId:
+      name: id
+      in: path
+      required: true
+      description: Opaque point cloud ID
+      schema:
+        type: string
+      example: pc_8f3a1c
+
+    SiteId:
+      name: siteId
+      in: path
+      required: true
+      description: Opaque site ID
+      schema:
+        type: string
+      example: site_9f8a7b6c
+
+    AnnotationId:
+      name: annotationId
+      in: path
+      required: true
+      description: Opaque annotation ID
+      schema:
+        type: string
+      example: ann_3c9d2e71
+
+    ExportId:
+      name: exportId
+      in: path
+      required: true
+      description: Opaque export ID
+      schema:
+        type: string
+      example: exp_51c0d2
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+
+    Role:
+      type: string
+      description: |
+        An admin has every editor right and manages accounts. There is one
+        admin account (`admin`): no other account can be made or turned admin,
+        and it cannot be demoted, disabled or deleted.
+      enum: [admin, editor, viewer]
+
+    User:
+      type: object
+      required: [id, username, role]
+      properties:
+        id: { type: string }
+        username: { type: string }
+        role:
+          $ref: "#/components/schemas/Role"
+        impersonator:
+          type: [object, "null"]
+          description: The admin acting as this user, while they do; every change is logged as that admin acting as the user.
+          required: [username]
+          properties:
+            username: { type: string }
+
+    Session:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+
+    Limits:
+      type: object
+      required: [maxUploadBytes, siteWarnPoints, siteMaxPoints, jobTimeoutSeconds, jobWorkers, minFreeBytes, diskFreeBytes]
+      properties:
+        maxUploadBytes:
+          type: integer
+          minimum: 0
+        siteWarnPoints:
+          type: integer
+          description: Above this estimate a build is slow (a warning)
+        siteMaxPoints:
+          type: integer
+          description: Above this estimate Build is refused (409)
+        jobTimeoutSeconds:
+          type: number
+          description: Each processing step (PDAL, 3D conversion) stops after this
+        jobWorkers:
+          type: integer
+          description: Builds, exports and 3D views running at once; the rest queue
+        minFreeBytes:
+          type: integer
+          description: Disk kept free; uploads and jobs are refused (409) below it
+        diskFreeBytes:
+          type: integer
+          description: Free disk on the server now
+
+    PasswordChange:
+      properties:
+        current:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Current
+        new:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: New
+      additionalProperties: false
+      type: object
+      required:
+      - current
+      - new
+      title: PasswordChange
+
+    ProjectOrder:
+      properties:
+        ids:
+          items:
+            type: string
+          type: array
+          maxItems: 1000
+          title: Ids
+      additionalProperties: false
+      type: object
+      required:
+      - ids
+      title: ProjectOrder
+    PresenceReport:
+      properties:
+        view:
+          type: string
+          enum:
+          - map
+          - 3d
+          - other
+          title: View
+          default: other
+        projectId:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Projectid
+        siteId:
+          anyOf:
+          - type: string
+            maxLength: 64
+          - type: 'null'
+          title: Siteid
+      additionalProperties: false
+      type: object
+      title: PresenceReport
+    ProjectStatus:
+      type: string
+      enum: [draft, active, paused]
+
+    Lock:
+      type: object
+      required: [heldBy, expiresAt]
+      properties:
+        heldBy:
+          type: string
+          description: Username of the editor holding the lock
+        expiresAt:
+          type: string
+          format: date-time
+          description: End of the lease (UTC)
+
+    Project:
+      type: object
+      required: [id, name, crs, status, tileCount, siteCount, createdAt, updatedAt, createdBy, lock, layers, defaultLayerId, stats, thumbnail]
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as prj_7a2f90c1
+        name: { type: string }
+        crs:
+          type: [string, "null"]
+          description: Set by the first tile, for example EPSG:28356
+        status:
+          $ref: "#/components/schemas/ProjectStatus"
+        tileCount:
+          type: integer
+          minimum: 0
+        siteCount:
+          type: integer
+          minimum: 0
+        updatedAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: Username of the creator
+        lock:
+          oneOf:
+            - $ref: "#/components/schemas/Lock"
+            - type: "null"
+          description: The live lease, or null when nobody holds the lock
+        layers:
+          type: array
+          description: |
+            Survey layers derived from the tiles, in upload order. A layer is a
+            set of tiles that tile the ground without significant overlap (one
+            survey). Site building takes tiles of one layer at a time.
+          items:
+            $ref: "#/components/schemas/Layer"
+        defaultLayerId:
+          type: [string, "null"]
+          description: |
+            The layer with the largest total footprint area (ties: most
+            points); null without tiles.
+        createdAt:
+          type: string
+          format: date-time
+        stats:
+          $ref: "#/components/schemas/ProjectStats"
+        thumbnail:
+          $ref: "#/components/schemas/ProjectThumbnail"
+        color:
+          type: [string, "null"]
+          description: "#rrggbb of the project on the shared map; null for the palette's colour"
+        sortOrder:
+          type: [integer, "null"]
+          description: Place in the shared projects list; null sorts last
+        note:
+          type: [string, "null"]
+          description: A free note written by editors
+
+    ProjectStats:
+      type: object
+      description: Totals for the projects list, read in a fixed number of queries for all projects.
+      required: [pointCount, areaKm2, siteStatusCounts, exportCount, latestExportAt, annotationCount, lastActivityAt]
+      properties:
+        pointCount:
+          type: integer
+          minimum: 0
+          description: Points in all tiles of all layers
+        areaKm2:
+          type: number
+          description: Area of the default layer (the largest survey; other surveys overlap it)
+        siteStatusCounts:
+          type: object
+          required: [empty, building, ready, stale, failed]
+          properties:
+            empty: { type: integer, minimum: 0 }
+            building: { type: integer, minimum: 0 }
+            ready: { type: integer, minimum: 0 }
+            stale: { type: integer, minimum: 0 }
+            failed: { type: integer, minimum: 0 }
+        exportCount:
+          type: integer
+          minimum: 0
+          description: Exports that are not hidden (the same count for editors and viewers)
+        latestExportAt:
+          type: [string, "null"]
+          format: date-time
+          description: The newest export that is not hidden
+        annotationCount: { type: integer, minimum: 0 }
+        lastActivityAt:
+          type: string
+          format: date-time
+          description: |
+            The latest of the project's own update, tile uploads, site changes
+            (builds included), exports that are not hidden and annotation
+            changes. Deletions are not tracked.
+
+    ProjectThumbnail:
+      type: object
+      description: Outlines for a small overview drawing; coordinates rounded to 6 decimals.
+      required: [bounds, tiles, sites]
+      properties:
+        bounds:
+          type: [array, "null"]
+          description: "[west, south, east, north] of the tiles and sites; null when there are none"
+          items: { type: number }
+        tiles:
+          type: array
+          items:
+            type: object
+            required: [ring, inDefaultLayer]
+            properties:
+              ring:
+                $ref: "#/components/schemas/LonLatRing"
+              inDefaultLayer: { type: boolean }
+        sites:
+          type: array
+          items:
+            type: object
+            required: [ring, status]
+            properties:
+              ring:
+                $ref: "#/components/schemas/LonLatRing"
+              status:
+                $ref: "#/components/schemas/SiteStatus"
+
+    LonLatRing:
+      type: array
+      description: A closed ring of [lon, lat] (WGS84)
+      items:
+        type: array
+        items: { type: number }
+
+    SiteStatus:
+      type: string
+      enum: [empty, building, ready, stale, failed]
+
+    ExportCreate:
+      type: object
+      required: [format]
+      additionalProperties: false
+      properties:
+        format:
+          type: string
+          enum: [laz, las]
+        note:
+          type: [string, "null"]
+          maxLength: 1000
+
+    ExportUpdate:
+      type: object
+      required: [hidden]
+      additionalProperties: false
+      properties:
+        hidden: { type: boolean }
+
+    Export:
+      type: object
+      required:
+        [id, projectId, projectName, siteId, siteName, filename, format, sizeBytes, pointCount, bounds, crs, classesKept, recipe, note, hidden, createdBy, createdAt, downloadUrl, polygon, polygonCrs, layerId, layerLabel, extentSource, siteDeleted, projectDeleted, viewerUrl]
+      description: |
+        An immutable snapshot of a site's dataset. The project and site names
+        are copies taken at export time, so the export survives deleting
+        either (it is then an orphan: `siteDeleted`, `projectDeleted`).
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as exp_51c0d2
+        projectId: { type: string }
+        projectName: { type: string }
+        siteId: { type: string }
+        siteName: { type: string }
+        filename:
+          type: string
+          description: "`<project>_<site>_<YYYYMMDD-HHMMSS>.<ext>`, reduced to letters, digits, `.`, `_` and `-`"
+        format:
+          type: string
+          enum: [las, laz]
+        sizeBytes: { type: integer, minimum: 0 }
+        pointCount: { type: integer, minimum: 0 }
+        bounds:
+          $ref: "#/components/schemas/Bounds"
+        crs:
+          type: [string, "null"]
+        classesKept:
+          type: [array, "null"]
+          description: The classes the recipe keeps (intersection of its class filters); null keeps all
+          items: { type: integer }
+        recipe:
+          $ref: "#/components/schemas/Recipe"
+        note:
+          type: [string, "null"]
+        hidden: { type: boolean }
+        createdBy:
+          type: string
+          description: Username of the editor who exported
+        createdAt:
+          type: string
+          format: date-time
+        downloadUrl:
+          type: string
+          description: "`/api/exports/{id}/download`"
+        polygon:
+          description: |
+            The site's closed WGS84 ring at export time; null when it is not
+            known (exported before it was recorded and the site was gone).
+          oneOf:
+            - $ref: "#/components/schemas/LonLatRing"
+            - type: "null"
+        polygonCrs:
+          type: [array, "null"]
+          description: The same closed ring as [x, y] in the site CRS (`crs`)
+          items:
+            type: array
+            items: { type: number }
+        layerId:
+          type: [string, "null"]
+          description: The survey layer the site was built from (derived ids can change later)
+        layerLabel:
+          type: [string, "null"]
+          description: The label of that layer at export time
+        extentSource:
+          type: [string, "null"]
+          enum: [export, site, null]
+          description: |
+            `export`: recorded by the export job; `site`: copied from the site
+            by migration 0007 (the site could have moved after the export);
+            null: unknown.
+        siteDeleted:
+          type: boolean
+          description: The site it was made from no longer exists
+        projectDeleted:
+          type: boolean
+          description: Its project no longer exists
+        viewerUrl:
+          type: [string, "null"]
+          description: |
+            The read-only 3D view of the export's own file once prepared
+            (POST /api/exports/{exportId}/viewer), else null
+
+    Site:
+      type: object
+      required:
+        [id, projectId, name, layerId, crs, polygon, polygonCrs, status, error, recipe, datasetId, viewerUrl, pointCount, bounds, tileIds, createdBy, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        projectId: { type: string }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        layerId: { type: string }
+        crs:
+          type: string
+          description: The site's CRS, the CRS of its survey layer
+        polygon:
+          type: array
+          description: Closed ring of [longitude, latitude] in WGS84
+          items:
+            type: array
+            items: { type: number }
+        polygonCrs:
+          type: array
+          description: Closed ring of [x, y] in `crs`
+          items:
+            type: array
+            items: { type: number }
+        status:
+          $ref: "#/components/schemas/SiteStatus"
+        error:
+          type: [string, "null"]
+        recipe:
+          $ref: "#/components/schemas/Recipe"
+        datasetId:
+          type: [string, "null"]
+        viewerUrl:
+          type: [string, "null"]
+          description: Viewer metadata URL for the last successful build
+        pointCount:
+          type: [integer, "null"]
+        bounds:
+          oneOf:
+            - $ref: "#/components/schemas/Bounds"
+            - type: "null"
+        tileIds:
+          type: array
+          description: The tiles used for the current dataset
+          items: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        note:
+          type: [string, "null"]
+          description: A free note written by editors
+
+    SiteCreate:
+      type: object
+      additionalProperties: false
+      required: [name, polygon]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        polygon:
+          type: array
+          minItems: 3
+          maxItems: 1001
+          description: Ring of [longitude, latitude] in WGS84; closing vertex is optional
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        layerId:
+          type: [string, "null"]
+          description: Survey layer to use; defaults to the project's default layer
+
+    SiteUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 80
+        polygon:
+          type: [array, "null"]
+          minItems: 3
+          maxItems: 1001
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        recipe:
+          oneOf:
+            - $ref: "#/components/schemas/Recipe"
+            - type: "null"
+        note:
+          type: string
+          maxLength: 4000
+          description: The new note; an empty string clears it
+
+    Recipe:
+      type: object
+      additionalProperties: false
+      required: [version, ops]
+      properties:
+        version:
+          type: integer
+          const: 1
+        ops:
+          type: array
+          maxItems: 50
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/ClassFilterOp"
+              - $ref: "#/components/schemas/BoxOp"
+              - $ref: "#/components/schemas/PolygonOp"
+            discriminator:
+              propertyName: type
+              mapping:
+                classFilter: "#/components/schemas/ClassFilterOp"
+                box: "#/components/schemas/BoxOp"
+                polygon: "#/components/schemas/PolygonOp"
+
+    ClassFilterOp:
+      type: object
+      additionalProperties: false
+      required: [type, keep, excludeOverlap]
+      properties:
+        type: { type: string, const: classFilter }
+        keep:
+          type: array
+          minItems: 1
+          items: { type: integer, minimum: 0, maximum: 255 }
+        excludeOverlap: { type: boolean }
+
+    BoxOp:
+      type: object
+      additionalProperties: false
+      required: [type, center, size, rotationZ, mode]
+      properties:
+        type: { type: string, const: box }
+        center:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items: { type: number }
+        size:
+          type: array
+          minItems: 3
+          maxItems: 3
+          items: { type: number, exclusiveMinimum: 0 }
+        rotationZ: { type: number }
+        mode: { type: string, const: inside }
+
+    PolygonOp:
+      type: object
+      additionalProperties: false
+      required: [type, mode, polygon, zRange]
+      properties:
+        type: { type: string, const: polygon }
+        mode: { type: string, enum: [inside, outside] }
+        polygon:
+          type: array
+          minItems: 3
+          maxItems: 1001
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items: { type: number }
+        zRange:
+          oneOf:
+            - $ref: "#/components/schemas/ZRange"
+            - type: "null"
+
+    AnnotationAttributes:
+      type: object
+      maxProperties: 32
+      description: |
+        Free key/value pairs. Keys are 1 to 64 characters (trimmed); values are
+        text (up to 500 characters), numbers, booleans or null.
+      additionalProperties:
+        type: [string, number, boolean, "null"]
+
+    Annotation:
+      type: object
+      required:
+        [id, projectId, siteId, title, note, lon, lat, x, y, z, crs, attributes, createdBy, createdAt, updatedAt, kind, points, lonlat, measurements]
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as ann_3c9d2e71
+        projectId: { type: string }
+        siteId:
+          type: [string, "null"]
+          description: The site the annotation was made in, if any
+        title: { type: string }
+        note:
+          type: string
+          description: Empty when there is no note
+        lon:
+          type: number
+          description: WGS84 longitude
+        lat:
+          type: number
+          description: WGS84 latitude
+        x:
+          type: number
+          description: Easting in `crs`
+        y:
+          type: number
+          description: Northing in `crs`
+        z:
+          type: [number, "null"]
+          description: Height in the point cloud's vertical reference; null when not picked in 3D
+        crs:
+          type: string
+          description: The CRS of x, y and z, for example EPSG:28356
+        attributes:
+          $ref: "#/components/schemas/AnnotationAttributes"
+        createdBy:
+          type: string
+          description: Username of the author
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        kind:
+          $ref: "#/components/schemas/AnnotationKind"
+        points:
+          type: [array, "null"]
+          description: |
+            Line or polygon: the vertices [x, y, z|null] in `crs` (a polygon
+            ring is open, without the closing vertex). Null for points. For
+            lines and polygons x/y/z and lon/lat hold the first vertex.
+          items:
+            type: array
+            minItems: 3
+            maxItems: 3
+            items:
+              type: [number, "null"]
+        lonlat:
+          type: [array, "null"]
+          description: The same vertices as [lon, lat] (WGS84); null for points
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items:
+              type: number
+        measurements:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationMeasurements"
+            - type: "null"
+      example:
+        id: ann_3c9d2e71
+        projectId: prj_7a2f90c1
+        siteId: null
+        title: Kiama Blowhole
+        note: ""
+        lon: 150.8641
+        lat: -34.6716
+        x: 304303.982
+        y: 6161298.659
+        z: null
+        crs: EPSG:28356
+        attributes: {}
+        createdBy: alice
+        createdAt: "2026-12-02T10:00:00.000Z"
+        updatedAt: "2026-12-02T10:00:00.000Z"
+        kind: point
+        points: null
+        lonlat: null
+        measurements: null
+
+    AnnotationKind:
+      type: string
+      enum: [point, line, polygon]
+      description: |
+        `point` (a position), `line` (a measured polyline) or `polygon` (a
+        measured closed ring).
+
+    AnnotationVertices:
+      type: array
+      minItems: 1
+      maxItems: 1001
+      description: |
+        Line or polygon vertices [x, y] or [x, y, z|null] in `crs`. A line
+        needs 2 distinct vertices, a polygon 3 with an area and no
+        self-intersection (a closing vertex equal to the first is dropped);
+        at most 1000 after consecutive repeats are dropped. Finite numbers.
+      items:
+        type: array
+        minItems: 2
+        maxItems: 3
+        items:
+          type: [number, "null"]
+
+    AnnotationLonLat:
+      type: array
+      minItems: 1
+      maxItems: 1001
+      description: Line or polygon vertices [lon, lat] drawn on the map (WGS84); z unknown.
+      items:
+        type: array
+        minItems: 2
+        maxItems: 2
+        items:
+          type: number
+
+    SegmentMeasurement:
+      type: object
+      required: [length2d, length3d, dz, slopeDeg, slopePercent]
+      properties:
+        length2d: { type: number, description: Horizontal length }
+        length3d: { type: [number, "null"], description: Slope length; null when a z is unknown }
+        dz: { type: [number, "null"], description: End height minus start height }
+        slopeDeg: { type: [number, "null"] }
+        slopePercent: { type: [number, "null"], description: Null for a vertical segment }
+
+    AnnotationMeasurements:
+      type: object
+      description: |
+        Computed by the server in the annotation's projected CRS when the
+        vertices are written (rounded to 0.1 mm). Line fields are null for
+        polygons and polygon fields null for lines.
+      required: [unit, vertexCount, length2d, length3d, heightDiff, segments, area, perimeter, perimeter3d]
+      properties:
+        unit: { type: string, description: "Unit of the lengths: m for metres; areas are its square" }
+        vertexCount: { type: integer }
+        length2d: { type: [number, "null"], description: "Line: total horizontal length" }
+        length3d: { type: [number, "null"], description: "Line: total 3D length; null when a z is unknown" }
+        heightDiff: { type: [number, "null"], description: "Line: last z minus first z" }
+        segments:
+          type: [array, "null"]
+          description: "Line: one entry per segment"
+          items:
+            $ref: "#/components/schemas/SegmentMeasurement"
+        area: { type: [number, "null"], description: "Polygon: horizontal area" }
+        perimeter: { type: [number, "null"], description: "Polygon: horizontal perimeter" }
+        perimeter3d: { type: [number, "null"], description: "Polygon: 3D perimeter; null when a z is unknown" }
+
+    AnnotationCreate:
+      type: object
+      required: [title]
+      additionalProperties: false
+      description: |
+        A point: give either `lon` and `lat`, or `x` and `y`, not both. A
+        line or polygon (`kind`): give either `points` (in `crs`, a 3D
+        measurement) or `lonlat` (drawn on the map), and no position fields;
+        its CRS must be projected (422 at `crs` otherwise).
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Trimmed; no control characters
+        note:
+          type: [string, "null"]
+          maxLength: 2000
+        lon:
+          type: [number, "null"]
+          minimum: -180
+          maximum: 180
+        lat:
+          type: [number, "null"]
+          minimum: -90
+          maximum: 90
+        x: { type: [number, "null"] }
+        y: { type: [number, "null"] }
+        z: { type: [number, "null"] }
+        crs:
+          type: [string, "null"]
+          description: |
+            CRS of x/y/z (and the CRS x/y are computed in for lon/lat), any
+            projected or geographic CRS pyproj knows; stored as AUTHORITY:CODE
+            when it has one. Defaults to the project CRS.
+        siteId:
+          type: [string, "null"]
+          description: A site of this project
+        attributes:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationAttributes"
+            - type: "null"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationKind"
+            - type: "null"
+        points:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationVertices"
+            - type: "null"
+        lonlat:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationLonLat"
+            - type: "null"
+
+    AnnotationUpdate:
+      type: object
+      additionalProperties: false
+      description: |
+        Only the fields sent change. Give `lon` and `lat`, or `x` and `y`, to
+        move a point; `points` or `lonlat` to replace the vertices of a line
+        or polygon (its measurements are computed again). A new `kind` needs
+        its new position or vertices in the same request. The CRS of an
+        annotation does not change.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        note:
+          type: [string, "null"]
+          maxLength: 2000
+        lon:
+          type: [number, "null"]
+          minimum: -180
+          maximum: 180
+        lat:
+          type: [number, "null"]
+          minimum: -90
+          maximum: 90
+        x: { type: [number, "null"] }
+        y: { type: [number, "null"] }
+        z: { type: [number, "null"] }
+        attributes:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationAttributes"
+            - type: "null"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationKind"
+            - type: "null"
+        points:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationVertices"
+            - type: "null"
+        lonlat:
+          oneOf:
+            - $ref: "#/components/schemas/AnnotationLonLat"
+            - type: "null"
+
+    ZRange:
+      type: object
+      additionalProperties: false
+      required: [minZ, maxZ]
+      properties:
+        minZ: { type: number }
+        maxZ: { type: number }
+
+    SizeEstimate:
+      type: object
+      required: [points, tiles, areaM2, level, warnPoints, maxPoints]
+      properties:
+        points:
+          type: integer
+          description: Estimated points before applying the recipe
+        tiles:
+          type: integer
+          description: Number of intersecting tiles in the site's layer
+        areaM2:
+          type: number
+          description: Site area in square CRS units
+        level:
+          type: string
+          enum: [ok, warn, over]
+        warnPoints: { type: integer }
+        maxPoints: { type: integer }
+
+    ProjectCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+
+    ProjectUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        status:
+          $ref: "#/components/schemas/ProjectStatus"
+        note:
+          type: string
+          maxLength: 4000
+          description: The new note; an empty string clears it
+
+    PointCloud:
+      type: object
+      required: [id, filename, status, metadata]
+      properties:
+        id:
+          type: string
+          description: Opaque ID; clients must not derive paths from it
+        filename:
+          type: string
+        status:
+          $ref: "#/components/schemas/PointCloudStatus"
+        metadata:
+          $ref: "#/components/schemas/PointCloudMetadata"
+
+    PointCloudDetail:
+      allOf:
+        - $ref: "#/components/schemas/PointCloud"
+        - type: object
+          properties:
+            viewerUrl:
+              type: [string, "null"]
+              description: |
+                Set only when the viewer resources are ready. Every file of the
+                conversion result is served under `/api/pointcloud/{id}/viewer/`
+                (with Range support); that route is not described here because it
+                returns opaque files, not JSON. It answers 404 for an unknown ID and
+                410 when the point cloud existed but its data is gone.
+            sourceId:
+              type: [string, "null"]
+              description: ID of the point cloud this one was derived from
+
+    PointCloudStatus:
+      type: string
+      enum: [uploaded, converting, ready, failed]
+
+    PointCloudMetadata:
+      type: object
+      required: [pointCount, bounds, crs]
+      properties:
+        pointCount:
+          type: [integer, "null"]
+          minimum: 0
+        bounds:
+          oneOf:
+            - $ref: "#/components/schemas/Bounds"
+            - type: "null"
+        crs:
+          type: [string, "null"]
+          description: Coordinate reference system, for example EPSG:32648
+
+    Bounds:
+      type: object
+      required: [minX, minY, minZ, maxX, maxY, maxZ]
+      properties:
+        minX: { type: number }
+        minY: { type: number }
+        minZ: { type: number }
+        maxX: { type: number }
+        maxY: { type: number }
+        maxZ: { type: number }
+
+    ConvertRequest:
+      type: object
+      properties:
+        force:
+          type: boolean
+          default: false
+          description: Re-run the conversion even if a result already exists
+
+    CropRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        bounds:
+          oneOf:
+            - $ref: "#/components/schemas/Bounds"
+            - type: "null"
+        polygon:
+          oneOf:
+            - type: array
+              minItems: 3
+              maxItems: 1001
+              items:
+                type: array
+                minItems: 2
+                maxItems: 2
+                items: { type: number }
+            - type: "null"
+        mode:
+          oneOf:
+            - type: string
+              enum: [inside, outside]
+            - type: "null"
+        zRange:
+          oneOf:
+            - $ref: "#/components/schemas/ZRange"
+            - type: "null"
+        outputFormat:
+          type: string
+          enum: [las, laz]
+          default: laz
+          description: Format of the cropped point cloud
+
+    Job:
+      type: object
+      required: [id, type, state, progress, resultId, error]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [convert, crop, filter, site-build, export, export-view]
+        state:
+          $ref: "#/components/schemas/JobState"
+        progress:
+          type: [integer, "null"]
+          minimum: 0
+          maximum: 100
+          description: Null when the processor cannot measure progress
+        resultId:
+          type: [string, "null"]
+          description: |
+            Set when the job succeeds. For a conversion it is the converted point
+            cloud; for a crop or filter it is the new point cloud with the result.
+            For a site build, it is the site's dataset; for an export, it is the
+            export record ID.
+        error:
+          oneOf:
+            - $ref: "#/components/schemas/JobError"
+            - type: "null"
+
+    JobState:
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled]
+
+    JobError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+
+    ErrorCode:
+      type: string
+      enum:
+        - BAD_REQUEST
+        - VALIDATION_ERROR
+        - FILE_TOO_LARGE
+        - UNSUPPORTED_FILE_TYPE
+        - INVALID_POINT_CLOUD
+        - CRS_REQUIRED
+        - NOT_FOUND
+        - GONE
+        - METHOD_NOT_ALLOWED
+        - CONFLICT
+        - EMPTY_RESULT
+        - UNAUTHENTICATED
+        - INVALID_CREDENTIALS
+        - TOO_MANY_ATTEMPTS
+        - FORBIDDEN
+        - LOCKED
+        - NOT_LOCK_HOLDER
+        - OBJECT_STORE_UNAVAILABLE
+        - INTERNAL_ERROR
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId, details]
+          properties:
+            code:
+              $ref: "#/components/schemas/ErrorCode"
+            message:
+              type: string
+            requestId:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
+
+    Person:
+      properties:
+        username:
+          type: string
+          title: Username
+        role:
+          type: string
+          enum:
+          - admin
+          - editor
+          - viewer
+          title: Role
+        online:
+          type: boolean
+          title: Online
+        lastSeenAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastseenat
+        place:
+          anyOf:
+          - $ref: '#/components/schemas/Place'
+          - type: 'null'
+          description: Where the person is, while online
+        editing:
+          anyOf:
+          - $ref: '#/components/schemas/Editing'
+          - type: 'null'
+          description: The project whose editing lock the person took last (see editingProjects)
+        editingProjects:
+          items:
+            $ref: '#/components/schemas/Editing'
+          type: array
+          title: Editingprojects
+          description: Every project whose editing lock the person holds, the latest taken
+            first
+      type: object
+      required:
+      - username
+      - role
+      - online
+      - lastSeenAt
+      - place
+      - editing
+      title: Person
+    Place:
+      properties:
+        view:
+          type: string
+          enum:
+          - map
+          - 3d
+          - other
+          title: View
+        projectId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectid
+        projectName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectname
+        siteId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Siteid
+        siteName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Sitename
+      type: object
+      required:
+      - view
+      - projectId
+      - projectName
+      - siteId
+      - siteName
+      title: Place
+    Editing:
+      properties:
+        projectId:
+          type: string
+          title: Projectid
+        projectName:
+          type: string
+          title: Projectname
+        since:
+          type: string
+          title: Since
+      type: object
+      required:
+      - projectId
+      - projectName
+      - since
+      title: Editing
+    ProjectResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        crs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Crs
+        status:
+          type: string
+          enum:
+          - draft
+          - active
+          - paused
+          title: Status
+        tileCount:
+          type: integer
+          title: Tilecount
+        siteCount:
+          type: integer
+          title: Sitecount
+        createdAt:
+          type: string
+          title: Createdat
+        updatedAt:
+          type: string
+          title: Updatedat
+        createdBy:
+          type: string
+          title: Createdby
+          description: Username of the creator
+        lock:
+          anyOf:
+          - $ref: '#/components/schemas/LockResponse'
+          - type: 'null'
+        layers:
+          items:
+            $ref: '#/components/schemas/LayerResponse'
+          type: array
+          title: Layers
+        defaultLayerId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Defaultlayerid
+        stats:
+          $ref: '#/components/schemas/ProjectStatsResponse'
+        thumbnail:
+          $ref: '#/components/schemas/ThumbnailResponse'
+        color:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Color
+          description: '#rrggbb on the map; null: palette'
+        sortOrder:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sortorder
+        note:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Note
+      type: object
+      required:
+      - id
+      - name
+      - crs
+      - status
+      - tileCount
+      - siteCount
+      - createdAt
+      - updatedAt
+      - createdBy
+      - lock
+      - layers
+      - defaultLayerId
+      - stats
+      - thumbnail
+      title: ProjectResponse
+    LockResponse:
+      properties:
+        heldBy:
+          type: string
+          title: Heldby
+        expiresAt:
+          type: string
+          title: Expiresat
+      type: object
+      required:
+      - heldBy
+      - expiresAt
+      title: LockResponse
+    LayerResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        label:
+          type: string
+          title: Label
+        tileCount:
+          type: integer
+          title: Tilecount
+        pointCount:
+          type: integer
+          title: Pointcount
+        crs:
+          type: string
+          title: Crs
+        areaKm2:
+          type: number
+          title: Areakm2
+        bounds_wgs84:
+          items:
+            type: number
+          type: array
+          maxItems: 4
+          minItems: 4
+          title: Bounds Wgs84
+          description: '[west, south, east, north] in degrees (WGS84)'
+      type: object
+      required:
+      - id
+      - label
+      - tileCount
+      - pointCount
+      - crs
+      - areaKm2
+      - bounds_wgs84
+      title: LayerResponse
+    ThumbnailResponse:
+      properties:
+        bounds:
+          anyOf:
+          - items:
+              type: number
+            type: array
+          - type: 'null'
+          title: Bounds
+          description: '[west, south, east, north] of tiles and sites; null when empty'
+        tiles:
+          items:
+            $ref: '#/components/schemas/ThumbnailTileResponse'
+          type: array
+          title: Tiles
+        sites:
+          items:
+            $ref: '#/components/schemas/ThumbnailSiteResponse'
+          type: array
+          title: Sites
+      type: object
+      required:
+      - bounds
+      - tiles
+      - sites
+      title: ThumbnailResponse
+    ThumbnailTileResponse:
+      properties:
+        ring:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Ring
+          description: Closed WGS84 ring [[lon, lat], ...]
+        inDefaultLayer:
+          type: boolean
+          title: Indefaultlayer
+      type: object
+      required:
+      - ring
+      - inDefaultLayer
+      title: ThumbnailTileResponse
+    ThumbnailSiteResponse:
+      properties:
+        ring:
+          items:
+            items:
+              type: number
+            type: array
+          type: array
+          title: Ring
+          description: Closed WGS84 ring [[lon, lat], ...]
+        status:
+          type: string
+          enum:
+          - empty
+          - building
+          - ready
+          - stale
+          - failed
+          title: Status
+      type: object
+      required:
+      - ring
+      - status
+      title: ThumbnailSiteResponse
+    ProjectStatsResponse:
+      properties:
+        pointCount:
+          type: integer
+          title: Pointcount
+          description: Points in all tiles of all layers
+        areaKm2:
+          type: number
+          title: Areakm2
+          description: Area of the default layer (the largest survey; others overlap it)
+        siteStatusCounts:
+          $ref: '#/components/schemas/SiteStatusCounts'
+        exportCount:
+          type: integer
+          title: Exportcount
+          description: Exports not hidden (also for editors)
+        latestExportAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Latestexportat
+        annotationCount:
+          type: integer
+          title: Annotationcount
+        lastActivityAt:
+          type: string
+          title: Lastactivityat
+          description: Latest of the project update, tile uploads, site changes, exports and annotation changes
+      type: object
+      required:
+      - pointCount
+      - areaKm2
+      - siteStatusCounts
+      - exportCount
+      - latestExportAt
+      - annotationCount
+      - lastActivityAt
+      title: ProjectStatsResponse
+    SiteStatusCounts:
+      properties:
+        empty:
+          type: integer
+          title: Empty
+        building:
+          type: integer
+          title: Building
+        ready:
+          type: integer
+          title: Ready
+        stale:
+          type: integer
+          title: Stale
+        failed:
+          type: integer
+          title: Failed
+      type: object
+      required:
+      - empty
+      - building
+      - ready
+      - stale
+      - failed
+      title: SiteStatusCounts
+    ProjectAppearance:
+      properties:
+        color:
+          anyOf:
+          - type: string
+            pattern: ^#[0-9a-fA-F]{6}$
+          - type: 'null'
+          title: Color
+      additionalProperties: false
+      type: object
+      required:
+      - color
+      title: ProjectAppearance
+    Layer:
+      type: object
+      required: [id, label, tileCount, pointCount, crs, areaKm2, bounds_wgs84]
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as layer_5b1e6f0a; derived, so it can change when tiles are deleted
+        label:
+          type: string
+          description: The survey key from the file names, with "#2" for the second layer of the same key
+        tileCount: { type: integer, minimum: 0 }
+        pointCount: { type: integer, minimum: 0 }
+        crs:
+          type: string
+          description: The CRS shared by the layer's tiles
+        areaKm2:
+          type: number
+          description: Total geodesic area of the layer's tile footprints
+        bounds_wgs84:
+          type: array
+          description: "[west, south, east, north] in degrees (WGS84) of the layer's bounding rectangle"
+          minItems: 4
+          maxItems: 4
+          items: { type: number }
+
+    Tile:
+      type: object
+      required:
+        [id, filename, sizeBytes, pointCount, crs, bounds, crsMatchesProject, overlaps, layerId, layerLabel, createdAt]
+      properties:
+        id:
+          type: string
+          description: Opaque ID such as tile_5b1e6f0a
+        filename:
+          type: string
+          description: Original filename
+        sizeBytes: { type: integer, minimum: 0 }
+        pointCount: { type: integer, minimum: 0 }
+        crs:
+          type: string
+          description: The tile's own CRS, for example EPSG:28356
+        bounds:
+          $ref: "#/components/schemas/Bounds"
+        crsMatchesProject:
+          type: boolean
+          description: |
+            False when the tile's CRS differs from the project CRS (the CRS of
+            the default layer); such tiles are flagged so site builds can
+            leave them out.
+        overlaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TileOverlap"
+          description: Other tiles whose footprint overlaps this one by more than 1%
+        layerId: { type: string }
+        layerLabel: { type: string }
+        createdAt:
+          type: string
+          format: date-time
+
+    TileOverlap:
+      type: object
+      required: [id, fraction]
+      properties:
+        id:
+          type: string
+          description: The other tile
+        fraction:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: |
+            Shared area as a share of the smaller of the two tiles. A 1 km
+            tile inside a 2 km tile gives 1.0. Tiles that only touch along an
+            edge are not listed.
+
+    PolygonGeometry:
+      type: object
+      required: [type, coordinates]
+      properties:
+        type:
+          type: string
+          const: Polygon
+        coordinates:
+          type: array
+          description: One closed ring of [lon, lat] (WGS84)
+          items:
+            type: array
+            items:
+              type: array
+              items: { type: number }
+
+    TileFootprintProperties:
+      type: object
+      required:
+        [kind, id, name, pointCount, sizeBytes, crs, crsMatchesProject, layerId, layerLabel, inDefaultLayer, overlaps]
+      properties:
+        kind:
+          type: string
+          const: tile
+        id: { type: string }
+        name:
+          type: string
+          description: Original filename
+        pointCount: { type: integer }
+        sizeBytes: { type: integer }
+        crs: { type: string }
+        crsMatchesProject: { type: boolean }
+        layerId: { type: string }
+        layerLabel: { type: string }
+        inDefaultLayer: { type: boolean }
+        overlaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/TileOverlap"
+
+    LayerFootprintProperties:
+      type: object
+      required: [kind, id, name, tileCount, pointCount, crs, areaKm2, isDefault]
+      properties:
+        kind:
+          type: string
+          const: layer
+        id: { type: string }
+        name:
+          type: string
+          description: The layer label
+        tileCount: { type: integer }
+        pointCount: { type: integer }
+        crs: { type: string }
+        areaKm2: { type: number }
+        isDefault: { type: boolean }
+
+    FootprintFeature:
+      type: object
+      required: [type, geometry, properties]
+      properties:
+        type:
+          type: string
+          const: Feature
+        geometry:
+          $ref: "#/components/schemas/PolygonGeometry"
+        properties:
+          oneOf:
+            - $ref: "#/components/schemas/TileFootprintProperties"
+            - $ref: "#/components/schemas/LayerFootprintProperties"
+            - $ref: "#/components/schemas/SiteFootprintProperties"
+          discriminator:
+            propertyName: kind
+            mapping:
+              tile: "#/components/schemas/TileFootprintProperties"
+              layer: "#/components/schemas/LayerFootprintProperties"
+              site: "#/components/schemas/SiteFootprintProperties"
+
+    SiteFootprintProperties:
+      type: object
+      required: [kind, id, name, status, layerId, pointCount]
+      properties:
+        kind: { type: string, const: site }
+        id: { type: string }
+        name: { type: string }
+        status:
+          $ref: "#/components/schemas/SiteStatus"
+        layerId: { type: string }
+        pointCount:
+          type: [integer, "null"]
+
+    FootprintCollection:
+      type: object
+      required: [type, features]
+      properties:
+        type:
+          type: string
+          const: FeatureCollection
+        features:
+          type: array
+          items:
+            $ref: "#/components/schemas/FootprintFeature"
+
+    InspectRequest:
+      properties:
+        files:
+          items:
+            $ref: '#/components/schemas/InspectFile'
+          type: array
+          maxItems: 2000
+          title: Files
+      type: object
+      required:
+      - files
+      title: InspectRequest
+
+    InspectFile:
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        size:
+          anyOf:
+          - type: integer
+            minimum: 0.0
+          - type: 'null'
+          title: Size
+        head:
+          type: string
+          title: Head
+          description: Base64 of the file's first bytes up to its point data
+      type: object
+      required:
+      - name
+      - head
+      title: InspectFile
+
+    InspectResponse:
+      properties:
+        files:
+          items:
+            $ref: '#/components/schemas/InspectedFileResponse'
+          type: array
+          title: Files
+        layers:
+          items:
+            $ref: '#/components/schemas/InspectedLayerResponse'
+          type: array
+          title: Layers
+      type: object
+      required:
+      - files
+      - layers
+      title: InspectResponse
+
+    InspectedFileResponse:
+      properties:
+        index:
+          type: integer
+          title: Index
+        name:
+          type: string
+          title: Name
+        sizeBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Sizebytes
+        status:
+          type: string
+          title: Status
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        pointCount:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Pointcount
+        crs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Crs
+        bounds:
+          anyOf:
+          - $ref: '#/components/schemas/Bounds'
+          - type: 'null'
+        footprint:
+          anyOf:
+          - items:
+              items:
+                type: number
+              type: array
+            type: array
+          - type: 'null'
+          title: Footprint
+        layerId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Layerid
+        layerLabel:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Layerlabel
+        overlaps:
+          items:
+            $ref: '#/components/schemas/InspectOverlap'
+          type: array
+          title: Overlaps
+      type: object
+      required:
+      - index
+      - name
+      - sizeBytes
+      - status
+      - error
+      - pointCount
+      - crs
+      - bounds
+      - footprint
+      - layerId
+      - layerLabel
+      - overlaps
+      title: InspectedFileResponse
+
+    InspectOverlap:
+      properties:
+        index:
+          type: integer
+          title: Index
+        fraction:
+          type: number
+          title: Fraction
+      type: object
+      required:
+      - index
+      - fraction
+      title: InspectOverlap
+
+    InspectedLayerResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        label:
+          type: string
+          title: Label
+        crs:
+          type: string
+          title: Crs
+        fileIndexes:
+          items:
+            type: integer
+          type: array
+          title: Fileindexes
+        pointCount:
+          type: integer
+          title: Pointcount
+        areaKm2:
+          type: number
+          title: Areakm2
+        isDefault:
+          type: boolean
+          title: Isdefault
+      type: object
+      required:
+      - id
+      - label
+      - crs
+      - fileIndexes
+      - pointCount
+      - areaKm2
+      - isDefault
+      title: InspectedLayerResponse
+    ServerInfo:
+      properties:
+        cpuCount:
+          type: integer
+          title: Cpucount
+        load:
+          items:
+            type: number
+          type: array
+          title: Load
+          description: Load average over 1, 5 and 15 minutes
+        memoryTotalBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Memorytotalbytes
+        memoryAvailableBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Memoryavailablebytes
+        processMemoryBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Processmemorybytes
+        uptimeSeconds:
+          type: number
+          title: Uptimeseconds
+        disk:
+          $ref: '#/components/schemas/Disk'
+        storage:
+          items:
+            $ref: '#/components/schemas/StorageUse'
+          type: array
+          title: Storage
+          description: Space taken per project, and the rest
+        jobs:
+          items:
+            $ref: '#/components/schemas/JobInfo'
+          type: array
+          title: Jobs
+      type: object
+      required:
+      - cpuCount
+      - load
+      - memoryTotalBytes
+      - memoryAvailableBytes
+      - processMemoryBytes
+      - uptimeSeconds
+      - disk
+      - storage
+      - jobs
+      title: ServerInfo
+    JobInfo:
+      properties:
+        id:
+          type: string
+          title: Id
+        type:
+          type: string
+          title: Type
+        target:
+          type: string
+          title: Target
+        state:
+          type: string
+          title: State
+        progress:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Progress
+      type: object
+      required:
+      - id
+      - type
+      - target
+      - state
+      - progress
+      title: JobInfo
+    StorageUse:
+      properties:
+        name:
+          type: string
+          title: Name
+        projectId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectid
+        bytes:
+          type: integer
+          title: Bytes
+      type: object
+      required:
+      - name
+      - projectId
+      - bytes
+      title: StorageUse
+    Disk:
+      properties:
+        totalBytes:
+          type: integer
+          title: Totalbytes
+        usedBytes:
+          type: integer
+          title: Usedbytes
+        freeBytes:
+          type: integer
+          title: Freebytes
+      type: object
+      required:
+      - totalBytes
+      - usedBytes
+      - freeBytes
+      title: Disk
+    Account:
+      properties:
+        id:
+          type: string
+          title: Id
+        username:
+          type: string
+          title: Username
+        role:
+          type: string
+          enum:
+          - admin
+          - editor
+          - viewer
+          title: Role
+        disabled:
+          type: boolean
+          title: Disabled
+        createdAt:
+          type: string
+          title: Createdat
+        lastSeenAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastseenat
+        online:
+          type: boolean
+          title: Online
+        sessions:
+          type: integer
+          title: Sessions
+        editing:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Editing
+          description: The project whose lock the account holds
+        contributions:
+          type: integer
+          title: Contributions
+          description: Projects, sites, exports and annotations made
+      type: object
+      required:
+      - id
+      - username
+      - role
+      - disabled
+      - createdAt
+      - lastSeenAt
+      - online
+      - sessions
+      - editing
+      - contributions
+      title: Account
+    ActAs:
+      properties:
+        username:
+          type: string
+          title: Username
+      additionalProperties: false
+      type: object
+      required:
+      - username
+      title: ActAs
+    AccountCreate:
+      properties:
+        username:
+          type: string
+          maxLength: 40
+          minLength: 1
+          pattern: ^[A-Za-z0-9_.-]+$
+          title: Username
+        role:
+          type: string
+          enum:
+          - admin
+          - editor
+          - viewer
+          title: Role
+        password:
+          type: string
+          maxLength: 200
+          minLength: 1
+          title: Password
+      additionalProperties: false
+      type: object
+      required:
+      - username
+      - role
+      - password
+      title: AccountCreate
+    AuditEntry:
+      properties:
+        id:
+          type: integer
+          title: Id
+        at:
+          type: string
+          title: At
+        actor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actor
+        actingAs:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actingas
+        action:
+          type: string
+          title: Action
+        targetType:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Targettype
+        targetId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Targetid
+        targetName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Targetname
+        projectId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectid
+        projectName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projectname
+          description: The project the target is in (its last known name once deleted)
+        status:
+          type: integer
+          title: Status
+        detail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Detail
+      type: object
+      required:
+      - id
+      - at
+      - actor
+      - actingAs
+      - action
+      - targetType
+      - targetId
+      - targetName
+      - projectId
+      - status
+      - detail
+      title: AuditEntry
+    AccountUpdate:
+      properties:
+        role:
+          anyOf:
+          - type: string
+            enum:
+            - admin
+            - editor
+            - viewer
+          - type: 'null'
+          title: Role
+        disabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Disabled
+        password:
+          anyOf:
+          - type: string
+            maxLength: 200
+            minLength: 1
+          - type: 'null'
+          title: Password
+      additionalProperties: false
+      type: object
+      title: AccountUpdate
+
+  headers:
+    RequestId:
+      description: Same value as `error.requestId`
+      schema:
+        type: string
+
+  responses:
+    Unauthenticated:
+      description: No valid session cookie
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: UNAUTHENTICATED
+              message: Sign in to use this resource
+              requestId: req_4c1d9e
+              details: {}
+    Forbidden:
+      description: The route changes data and the user is a viewer
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: FORBIDDEN
+              message: Your role does not allow this action
+              requestId: req_4c1d9e
+              details: {}
+    Locked:
+      description: |
+        Another editor holds the project lock, or nobody does and a write needs
+        it. `details.heldBy` is the holder's username, or null when nobody holds
+        it; `details.expiresAt` is set when someone does.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            heldByAnother:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+            nobodyHoldsIt:
+              value:
+                error:
+                  code: LOCKED
+                  message: "Open the project first: nobody holds its lock"
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: null
+    LockedOrSiteConflict:
+      description: |
+        The caller does not hold the project lock, or the operation conflicts
+        with a site build, site dataset job or duplicate site name.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            lock:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+            conflict:
+              value:
+                error:
+                  code: CONFLICT
+                  message: A site build is already running
+                  requestId: req_4c1d9e
+                  details: {}
+    NotLockHolder:
+      description: |
+        Either the user is a viewer (`FORBIDDEN`), or the caller does not hold a
+        live lease (`NOT_LOCK_HOLDER`; `details.heldBy` names the holder when
+        another editor does).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            notHolder:
+              value:
+                error:
+                  code: NOT_LOCK_HOLDER
+                  message: You do not hold the lock on this project
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: bob
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+            viewer:
+              value:
+                error:
+                  code: FORBIDDEN
+                  message: Your role does not allow this action
+                  requestId: req_4c1d9e
+                  details: {}
+    FileTooLarge:
+      description: The file exceeds the upload limit
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: FILE_TOO_LARGE
+              message: The uploaded file exceeds the maximum upload size
+              requestId: req_4c1d9e
+              details: {}
+    UnsupportedFileType:
+      description: The file extension is not .las or .laz
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: UNSUPPORTED_FILE_TYPE
+              message: Only .las and .laz files are supported
+              requestId: req_4c1d9e
+              details: {}
+    Unprocessable:
+      description: The request or the point cloud data is invalid
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            invalidPointCloud:
+              value:
+                error:
+                  code: INVALID_POINT_CLOUD
+                  message: The uploaded file is not a supported point cloud
+                  requestId: req_4c1d9e
+                  details: {}
+            validation:
+              value:
+                error:
+                  code: VALIDATION_ERROR
+                  message: The request is invalid
+                  requestId: req_4c1d9e
+                  details:
+                    fields:
+                      - location: [body, file]
+                        reason: Field required
+    Gone:
+      description: |
+        The resource existed but its data is no longer available, for example a
+        result that was removed. A resource that never existed is `NotFound`.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: GONE
+              message: This point cloud is no longer available
+              requestId: req_4c1d9e
+              details: {}
+    NotFound:
+      description: The resource does not exist
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: NOT_FOUND
+              message: Not Found
+              requestId: req_4c1d9e
+              details: {}
+    Conflict:
+      description: The resource is not in a state that allows this request
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: CONFLICT
+              message: Conversion has already run for this point cloud
+              requestId: req_4c1d9e
+              details: {}
+    InternalError:
+      description: Unexpected server error; internal details are never exposed
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: INTERNAL_ERROR
+              message: An unexpected error occurred
+              requestId: req_4c1d9e
+              details: {}
+
+
+    LockedOrDuplicate:
+      description: |
+        `LOCKED`: the caller does not hold the project lock (see `Locked`), or
+        `CONFLICT`: a tile with the same filename and size is already in the
+        project.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            locked:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+            duplicate:
+              value:
+                error:
+                  code: CONFLICT
+                  message: survey.laz is already in this project (same name and size)
+                  requestId: req_4c1d9e
+                  details: {}
+
+    LockedOrCrsRequired:
+      description: |
+        `LOCKED`: the caller does not hold the project lock (see `Locked`), or
+        `CRS_REQUIRED`: the position must be converted but neither the request
+        nor the project has a CRS (the project has no tiles yet).
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            locked:
+              value:
+                error:
+                  code: LOCKED
+                  message: The project is locked by another editor
+                  requestId: req_4c1d9e
+                  details:
+                    heldBy: alice
+                    expiresAt: "2026-12-02T10:10:00.000Z"
+            crsRequired:
+              value:
+                error:
+                  code: CRS_REQUIRED
+                  message: >-
+                    The project has no coordinate system yet: upload a tile
+                    first, or give the CRS of the position
+                  requestId: req_4c1d9e
+                  details: {}
+    UnprocessableTile:
+      description: |
+        `INVALID_POINT_CLOUD` (not a readable LAS/LAZ, or a CRS that cannot be
+        converted to WGS84), `CRS_REQUIRED` (the file declares no EPSG code) or
+        `VALIDATION_ERROR`.
+      headers:
+        X-Request-ID:
+          $ref: "#/components/headers/RequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            crsRequired:
+              value:
+                error:
+                  code: CRS_REQUIRED
+                  message: >-
+                    The file declares no coordinate system (EPSG code), so its
+                    place on the map is unknown. Add one to the file and upload
+                    it again
+                  requestId: req_4c1d9e
+                  details: {}
+            invalidPointCloud:
+              value:
+                error:
+                  code: INVALID_POINT_CLOUD
+                  message: The uploaded file is not a supported point cloud
+                  requestId: req_4c1d9e
+                  details: {}

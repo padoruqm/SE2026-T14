@@ -1,0 +1,124 @@
+services:
+  backend:
+    restart: unless-stopped
+    depends_on:
+      minio:
+        condition: service_healthy
+    # PotreeConverter is only released for x86-64, so the image must be built and run
+    # as amd64. On Apple Silicon Docker emulates it (slower, but conversion works).
+    platform: linux/amd64
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      APP_STORAGE_ROOT: /var/lib/point-cloud-explorer
+      APP_MAX_UPLOAD_BYTES: ${APP_MAX_UPLOAD_BYTES:-536870912}
+      APP_JOB_WORKERS: ${APP_JOB_WORKERS:-1}
+      APP_JOB_TIMEOUT_SECONDS: ${APP_JOB_TIMEOUT_SECONDS:-600}
+      APP_SITE_WARN_POINTS: ${APP_SITE_WARN_POINTS:-50000000}
+      APP_SITE_MAX_POINTS: ${APP_SITE_MAX_POINTS:-150000000}
+      APP_STORAGE: ${APP_STORAGE:-s3}
+      APP_S3_ENDPOINT: http://minio:9000
+      APP_S3_BUCKET: ${APP_S3_BUCKET:-pce}
+      APP_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-pce}
+      APP_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-pce-minio-dev}
+      APP_CACHE_MAX_GB: ${APP_CACHE_MAX_GB:-20}
+      APP_MIN_FREE_GB: ${APP_MIN_FREE_GB:-5}
+      APP_AUTH_DISABLED: ${APP_AUTH_DISABLED:-0}
+      FORWARDED_ALLOW_IPS: ${FRONTEND_PROXY_IP:-172.30.255.10}
+      # Demo accounts only: name:role:password,...
+      APP_USERS: ${APP_USERS:-editor:editor:editor-demo,viewer:viewer:viewer-demo}
+      # The first admin account `admin`, made on the first start only (tailnet use).
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-admin}
+    networks:
+      - proxy
+      - storage
+    # Only this machine reaches the API directly; everyone else goes through nginx (/api).
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    # A runaway PDAL job stops here instead of starving the machine.
+    deploy:
+      resources:
+        limits:
+          memory: ${BACKEND_MEMORY_LIMIT:-12g}
+          cpus: "${BACKEND_CPU_LIMIT:-8}"
+    volumes:
+      - point-cloud-data:/var/lib/point-cloud-explorer
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+  frontend:
+    restart: unless-stopped
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      additional_contexts:
+        scripts: ./scripts
+      args:
+        VITE_API_BASE_URL: ""
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      proxy:
+        ipv4_address: ${FRONTEND_PROXY_IP:-172.30.255.10}
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+  # MinIO images are pinned to a maintained, reproducible Chainguard build.
+  minio:
+    restart: unless-stopped
+    image: cgr.dev/chainguard/minio@sha256:8cde9032435b9e5c99e2b19a72307e42ee733c8f7e00c918752a146564acae0e
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pce}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-pce-minio-dev}
+    networks:
+      - storage
+    ports:
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9101}:9001"
+    volumes:
+      - object-data:/data
+    deploy:
+      resources:
+        limits:
+          memory: ${MINIO_MEMORY_LIMIT:-2g}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          printf 'GET /minio/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          IFS= read -r status <&3
+          [[ "$$status" == *" 200 "* ]]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 12
+
+volumes:
+  point-cloud-data:
+  object-data:
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: ${PROXY_NETWORK_SUBNET:-172.30.255.0/24}
+  storage:
