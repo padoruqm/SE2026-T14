@@ -1,0 +1,335 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.838665, -34.682859],
+            [150.860483, -34.683244],
+            [150.860946, -34.665221],
+            [150.839133, -34.664836],
+            [150.838665, -34.682859]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_01",
+        "name": "Kiama201103-LID1-C3-AHD_3026160_56_0002_0002.laz",
+        "pointCount": 6822382,
+        "sizeBytes": 23913890,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_01",
+        "layerLabel": "Kiama201103-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": [
+          {
+            "id": "tile_03",
+            "fraction": 0.999973
+          },
+          {
+            "id": "tile_04",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.860483, -34.683244],
+            [150.882301, -34.683626],
+            [150.88276, -34.665602],
+            [150.860946, -34.665221],
+            [150.860483, -34.683244]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_02",
+        "name": "Kiama201103-LID1-C3-AHD_3046160_56_0002_0002.laz",
+        "pointCount": 3492335,
+        "sizeBytes": 11326421,
+        "crs": "EPSG:28356",
+        "crsMatchesProject": true,
+        "layerId": "layer_01",
+        "layerLabel": "Kiama201103-LID1-C3-AHD",
+        "inDefaultLayer": true,
+        "overlaps": [
+          {
+            "id": "tile_05",
+            "fraction": 0.999973
+          },
+          {
+            "id": "tile_06",
+            "fraction": 1.0
+          },
+          {
+            "id": "tile_07",
+            "fraction": 0.999973
+          },
+          {
+            "id": "tile_08",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.849574, -34.683052],
+            [150.860483, -34.683244],
+            [150.860714, -34.674233],
+            [150.849807, -34.674041],
+            [150.849574, -34.683052]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_03",
+        "name": "KiamaCo2018-C3-AHD_3036160_56_0001_0001.laz",
+        "pointCount": 3160224,
+        "sizeBytes": 20148666,
+        "crs": "EPSG:7856",
+        "crsMatchesProject": false,
+        "layerId": "layer_03",
+        "layerLabel": "KiamaCo2018-C3-AHD",
+        "inDefaultLayer": false,
+        "overlaps": [
+          {
+            "id": "tile_01",
+            "fraction": 0.999973
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.849807, -34.674041],
+            [150.860714, -34.674233],
+            [150.860946, -34.665221],
+            [150.85004, -34.665029],
+            [150.849807, -34.674041]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_04",
+        "name": "KiamaCo2018-C3-AHD_3036161_56_0001_0001.laz",
+        "pointCount": 3545363,
+        "sizeBytes": 23364153,
+        "crs": "EPSG:7856",
+        "crsMatchesProject": false,
+        "layerId": "layer_03",
+        "layerLabel": "KiamaCo2018-C3-AHD",
+        "inDefaultLayer": false,
+        "overlaps": [
+          {
+            "id": "tile_01",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.860483, -34.683244],
+            [150.871392, -34.683435],
+            [150.871622, -34.674424],
+            [150.860715, -34.674233],
+            [150.860483, -34.683244]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_05",
+        "name": "KiamaCo2018-C3-AHD_3046160_56_0001_0001.laz",
+        "pointCount": 339384,
+        "sizeBytes": 1768894,
+        "crs": "EPSG:7856",
+        "crsMatchesProject": false,
+        "layerId": "layer_03",
+        "layerLabel": "KiamaCo2018-C3-AHD",
+        "inDefaultLayer": false,
+        "overlaps": [
+          {
+            "id": "tile_02",
+            "fraction": 0.999973
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.860715, -34.674233],
+            [150.871622, -34.674424],
+            [150.871853, -34.665412],
+            [150.860946, -34.665221],
+            [150.860715, -34.674233]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_06",
+        "name": "KiamaCo2018-C3-AHD_3046161_56_0001_0001.laz",
+        "pointCount": 789765,
+        "sizeBytes": 4862117,
+        "crs": "EPSG:7856",
+        "crsMatchesProject": false,
+        "layerId": "layer_03",
+        "layerLabel": "KiamaCo2018-C3-AHD",
+        "inDefaultLayer": false,
+        "overlaps": [
+          {
+            "id": "tile_02",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.871392, -34.683435],
+            [150.882301, -34.683626],
+            [150.882531, -34.674614],
+            [150.871623, -34.674424],
+            [150.871392, -34.683435]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_07",
+        "name": "KiamaCo2018-C3-AHD_3056160_56_0001_0001.laz",
+        "pointCount": 239674,
+        "sizeBytes": 1318575,
+        "crs": "EPSG:7856",
+        "crsMatchesProject": false,
+        "layerId": "layer_03",
+        "layerLabel": "KiamaCo2018-C3-AHD",
+        "inDefaultLayer": false,
+        "overlaps": [
+          {
+            "id": "tile_02",
+            "fraction": 0.999973
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.871623, -34.674424],
+            [150.882531, -34.674614],
+            [150.88276, -34.665602],
+            [150.871853, -34.665412],
+            [150.871623, -34.674424]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "tile",
+        "id": "tile_08",
+        "name": "KiamaCo2018-C3-AHD_3056161_56_0001_0001.laz",
+        "pointCount": 221877,
+        "sizeBytes": 1233903,
+        "crs": "EPSG:7856",
+        "crsMatchesProject": false,
+        "layerId": "layer_03",
+        "layerLabel": "KiamaCo2018-C3-AHD",
+        "inDefaultLayer": false,
+        "overlaps": [
+          {
+            "id": "tile_02",
+            "fraction": 1.0
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.838665, -34.682859],
+            [150.882301, -34.683626],
+            [150.88276, -34.665602],
+            [150.839133, -34.664836],
+            [150.838665, -34.682859]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "layer",
+        "id": "layer_01",
+        "name": "Kiama201103-LID1-C3-AHD",
+        "tileCount": 2,
+        "pointCount": 10314717,
+        "crs": "EPSG:28356",
+        "areaKm2": 7.998823,
+        "isDefault": true
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [150.849574, -34.683052],
+            [150.882301, -34.683626],
+            [150.88276, -34.665602],
+            [150.85004, -34.665029],
+            [150.849574, -34.683052]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "layer",
+        "id": "layer_03",
+        "name": "KiamaCo2018-C3-AHD",
+        "tileCount": 6,
+        "pointCount": 8296287,
+        "crs": "EPSG:7856",
+        "areaKm2": 5.999016,
+        "isDefault": false
+      }
+    }
+  ]
+}
