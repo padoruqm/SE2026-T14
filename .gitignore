@@ -48,7 +48,7 @@ tmp/
 temp/
 
 # Local docs and workspace files
-docs/
+docs/local/
 *.code-workspace
 
 # Local agent instructions

@@ -6,12 +6,12 @@ Kịch bản dự kiến 13–15 phút, theo luồng đang có trên `dev`. Demo
 
 | Mục | Giá trị chuẩn bị trước buổi demo |
 |---|---|
-| Project NSW | `DEMO-NSW-22-12` — điền ID sau khi tạo |
-| Tile NSW | Tên file `.las`/`.laz`, CRS, số điểm và kích thước: **chưa có trong workspace; điền sau khi kiểm tra tile thật** |
-| Site NSW | `Demo site NSW` — ghi ID và trạng thái Build |
-| Export NSW | Một export LAS hoặc LAZ của site; ghi tên file, ID và trạng thái |
+| Project NSW | `DEMO-NSW-22-12` — ID đổi theo từng stack; lượt diễn tập 20/12 (xem nhật ký bên dưới) tạo trên stack thử, không dùng lại cho buổi demo |
+| Tile NSW | `Sydney201304-LID1-C3-AHD_3386238_56_0002_0002.laz` (NSW Spatial Services, Sydney 04/2013), EPSG:28356 (GDA94 / MGA 56), 4.208.208 điểm, 12.524.061 byte (11,9 MiB), diện tích 4,00 km². Đã kiểm tra trên stack thật ngày 20/12. |
+| Site NSW | `Demo site NSW`, khoảng 40% × 40% của tile ở góc tây nam. Ước lượng 696.193 điểm (`ok`); Build `ready` với 738.030 điểm. |
+| Export NSW | LAZ 2.110.886 byte và LAS 25.093.446 byte, cùng 738.030 điểm; tải về và export viewer chỉ đọc đều mở được. |
 | Project Auckland | `DEMO-AUCKLAND-22-12` — project riêng nếu CRS khác NSW |
-| Tile Auckland | Tên file `.las`/`.laz`, CRS, số điểm và kích thước: **chưa có trong workspace; điền sau khi kiểm tra tile thật** |
+| Tile Auckland | **Chưa có**: thư mục dữ liệu của nhóm (20/12) chỉ có tile NSW ở trên. Điền tên file, CRS, số điểm và kích thước sau khi có tile thật. |
 | Site/Export Auckland | Ghi tên, ID và trạng thái sau khi chạy thử |
 | Dữ liệu dự phòng | LAS tổng hợp tạo bằng `python3 scripts/generate-sample-las.py --grid 120 --output data/sample/demo.las` (14.400 điểm, EPSG:32648, lớp 2/5/6). Chỉ dùng để kiểm tra luồng và nút dự phòng, không thay cho kiểm thử NSW/Auckland. |
 
@@ -106,10 +106,38 @@ Nếu hội đồng chỉ dành 10 phút, bỏ thao tác tạo mới và mở pr
 ## Video, ảnh và nhật ký chạy thử
 
 - Video dự phòng: **chưa được quay/đưa lên nơi dùng chung** — điền liên kết nội bộ sau khi hoàn tất.
-- Thư mục ảnh nhóm: **chưa có liên kết** — điền vị trí truy cập được và kiểm tra quyền cho cả nhóm.
-- Máy/OS/Docker/Compose/trình duyệt/ngày kiểm tra: **chưa ghi nhận**.
-- Smoke test offline: **chưa chạy trên laptop Ubuntu**.
-- NSW/Auckland, footprint, site, màu/class, export: **chưa kiểm tra trực tiếp trong workspace này**; ghi kết quả và tên/ID vào bảng Dữ liệu sau khi chạy trên máy có tile.
+- Ảnh dự phòng: 12 ảnh chụp ngày 20/12 từ lượt diễn tập bên dưới (bản đồ NSW, site 3D theo lớp và theo độ cao, export viewer theo lớp, Admin tài khoản và Assets; mỗi ảnh có thêm bản chụp khi chặn mạng ngoài). Ảnh đang ở máy của Quang, chưa đưa lên thư mục nhóm: **điền liên kết sau khi chia sẻ**.
+- Máy chính: đã ghi ở nhật ký 20/12 bên dưới (MacBook M1 Pro của Quang).
+- Mất mạng ngoài: mới giả lập trong trình duyệt trên máy Mac (chặn mọi request không tới `127.0.0.1`). **Chưa tắt mạng thật và chưa chạy trên laptop Ubuntu.**
+- Chuyển sang laptop Ubuntu trong dưới một phút: **chưa diễn tập**.
+- NSW: đã kiểm tra trực tiếp (bảng Dữ liệu). Auckland: chưa có tile.
+
+### Nhật ký diễn tập 20/12/2026 (máy Mac của Quang)
+
+```text
+Ngày, giờ: 20/12/2026, khoảng 15:10–15:25 (giờ Việt Nam)
+Người tham gia: Quang
+Commit: fca1f81 (dev), clone sạch từ GitHub
+Máy / OS / Docker Engine / Compose: MacBook Pro Apple M1 Pro, 16 GB RAM, macOS 14.7.1 / Docker 29.6.2 / Compose 5.3.1
+  Backend là image linux/amd64 chạy giả lập trên Apple Silicon.
+Trình duyệt và phiên bản: Chromium 131.0.6778.33 (Playwright), GPU qua ANGLE Metal
+Project, tile, CRS, kích thước, số điểm: DEMO-NSW-22-12; tile NSW ở bảng Dữ liệu
+Site và trạng thái Build: Demo site NSW, ready, 738.030 điểm
+Export, định dạng, trạng thái tải: LAZ 2,1 MB và LAS 25,1 MB, cùng 738.030 điểm; tải về được
+Kết quả màu / class / đo / cut / filter / annotation: màu theo lớp và theo độ cao (Topo) hiển thị đúng; đo, cut, filter, annotation không thao tác trong lượt này
+Thời gian từng phần (đo bằng script gọi API, không gồm thao tác tay):
+  docker compose up --build -d: 16 giây (image đã có cache; lần build đầu lâu hơn nhiều)
+  ./scripts/smoke-test.sh: qua tất cả bước
+  upload tile 11,9 MiB: 0,3 giây
+  Build site: 5,3 giây
+  Export LAZ: 1,1 giây; export LAS: 2,1 giây; tải về: 0,1–0,2 giây
+  Chuẩn bị export viewer: 3,1 giây
+  Mở trang site 3D tới khi có canvas: khoảng 0,4 giây
+Ảnh/video và vị trí nhóm: 12 ảnh ở máy Quang, chưa chia sẻ; chưa có video
+Lỗi, bước dùng dự phòng: không có lỗi. Chặn mạng ngoài trong trình duyệt: 67 request bị chặn (ảnh nền bản đồ), không có lỗi trang; footprint, site, viewer 3D, export viewer và Admin vẫn dùng được, bản đồ không có ảnh nền.
+```
+
+Các số trên chỉ đúng cho máy và tile này; không dùng chúng để hứa thời gian trên laptop Ubuntu hay với bộ nhiều tile.
 
 Mỗi lượt diễn tập ghi thêm:
 
